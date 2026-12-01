@@ -12,13 +12,14 @@ import EventModal from './components/EventModal'
 import FlowtivesAIChat from './components/FlowtivesAIChat'
 import WeekGrid from './components/WeekGrid'
 import { addDays, fromKey, fromMin, startOfDay, startOfWeek, toKey, toMin, type CalEvent, type Draft } from './lib'
-import { clock, eventStore } from './store'
+import { createEventApi, deleteEventApi, fetchEvents, updateEventApi } from './api'
+import { clock } from './store'
 
 type Modal = { kind: 'form'; draft: Draft } | { kind: 'view'; id: string } | null
 
 export default function CalendarPage() {
   const nowTs = useSyncExternalStore(clock.subscribe, clock.getSnapshot, clock.getServerSnapshot)
-  const events = useSyncExternalStore(eventStore.subscribe, eventStore.getSnapshot, eventStore.getServerSnapshot)
+  const [events, setEvents] = useState<CalEvent[]>([])
   const [selected, setSelected] = useState<Date | null>(null)
   const [modal, setModal] = useState<Modal>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -30,11 +31,18 @@ export default function CalendarPage() {
   const router = useRouter()
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       if (currentUser && (currentUser.emailVerified || currentUser.providerData.some((p) => p.providerId === 'google.com'))) {
         setUser(currentUser)
+        try {
+          const loaded = await fetchEvents(currentUser)
+          setEvents(loaded)
+        } catch (err) {
+          console.warn('Could not load events from FastAPI:', err)
+        }
       } else {
         setUser(null)
+        setEvents([])
         router.replace('/signin')
       }
       setAuthChecked(true)
@@ -58,21 +66,29 @@ export default function CalendarPage() {
     return blankDraft(toKey(current), fromMin(st), fromMin(st + 60))
   }
 
-  const upsert = (ev: CalEvent) => {
+  const save = async (ev: CalEvent) => {
+    if (!user) return
     const exists = events.some((e) => e.id === ev.id)
-    eventStore.set(exists ? events.map((e) => (e.id === ev.id ? ev : e)) : [...events, ev])
+    try {
+      const saved = exists ? await updateEventApi(user, ev) : await createEventApi(user, ev)
+      setEvents((prev) => (exists ? prev.map((e) => (e.id === ev.id ? saved : e)) : [...prev, saved]))
+      setSelected(fromKey(saved.date))
+      setFocusReq((p) => ({ minutes: toMin(saved.start), n: (p?.n ?? 0) + 1 }))
+      setModal(null)
+    } catch (err) {
+      console.error('Failed to save event:', err)
+    }
   }
 
-  const save = (ev: CalEvent) => {
-    upsert(ev)
-    setSelected(fromKey(ev.date))
-    setFocusReq((p) => ({ minutes: toMin(ev.start), n: (p?.n ?? 0) + 1 }))
-    setModal(null)
-  }
-
-  const remove = (id: string) => {
-    eventStore.set(events.filter((e) => e.id !== id))
-    setModal(null)
+  const remove = async (id: string) => {
+    if (!user) return
+    try {
+      await deleteEventApi(user, id)
+      setEvents((prev) => prev.filter((e) => e.id !== id))
+      setModal(null)
+    } catch (err) {
+      console.error('Failed to delete event:', err)
+    }
   }
 
   const pick = (ev: CalEvent) => {
