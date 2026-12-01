@@ -129,7 +129,7 @@ export default function SignUpPage() {
                     </form>
 
                     <div className="auth-divider">
-                        <span>OR</span>
+                        <span>or sign up with</span>
                     </div>
 
                     <button
