@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ChevronLeft, ChevronRight, CircleHelp, LayoutDashboard, LogOut, Menu, Search, User, X } from 'lucide-react'
+import { signOut as firebaseSignOut, type User as FirebaseUser } from 'firebase/auth'
+import { auth } from '@/lib/firebase'
 import s from '../calendar.module.css'
 import { fmtRange, fromKey, shortDate, weekLabel, type CalEvent } from '../lib'
 
@@ -14,13 +16,14 @@ const HELP_HREF = '/calendar/help'
 interface Props {
   weekStart: Date
   events: CalEvent[]
+  user?: FirebaseUser | null
   onMenu: () => void
   onToday: () => void
   onShift: (weeks: number) => void
   onPick: (ev: CalEvent) => void
 }
 
-export default function CalendarToolbar({ weekStart, events, onMenu, onToday, onShift, onPick }: Props) {
+export default function CalendarToolbar({ weekStart, events, user, onMenu, onToday, onShift, onPick }: Props) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [accountOpen, setAccountOpen] = useState(false)
@@ -44,11 +47,12 @@ export default function CalendarToolbar({ weekStart, events, onMenu, onToday, on
     setQuery('')
   }
 
-  const signOut = () => {
+  const signOut = async () => {
     try {
       localStorage.removeItem('access_token')
+      await firebaseSignOut(auth)
     } catch {
-      /* storage unavailable: nothing to clear */
+      /* storage unavailable or already signed out */
     }
     setAccountOpen(false)
     router.push('/')
@@ -171,7 +175,10 @@ export default function CalendarToolbar({ weekStart, events, onMenu, onToday, on
               <span className={s.avatarLg} aria-hidden="true">
                 <User size={20} />
               </span>
-              <strong>My account</strong>
+              <div className={s.accountMeta}>
+                <strong>{user?.displayName || 'My account'}</strong>
+                {user?.email && <small>{user.email}</small>}
+              </div>
             </div>
             <Link href={ANALYTICS_HREF} className={s.accountItem} role="menuitem" onClick={() => setAccountOpen(false)}>
               <LayoutDashboard size={17} aria-hidden="true" />
