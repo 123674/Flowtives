@@ -1,5 +1,5 @@
-import { getApp, getApps, initializeApp } from "firebase/app";
-import { getAuth, type Auth } from "firebase/auth";
+import { initializeApp, getApps, getApp } from "firebase/app";
+import { getAuth } from "firebase/auth";
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -10,15 +10,6 @@ const firebaseConfig = {
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
 };
 
-let auth: Auth | undefined;
+const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
-export function getFirebaseAuth(): Auth {
-  if (auth) return auth;
-  if (!firebaseConfig.apiKey) {
-    throw new Error("NEXT_PUBLIC_FIREBASE_API_KEY is not configured.");
-  }
-
-  const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
-  auth = getAuth(app);
-  return auth;
-}
+export const auth = getAuth(app);

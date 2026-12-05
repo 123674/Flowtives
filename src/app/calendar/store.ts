@@ -153,12 +153,11 @@ function connectAuth(): Promise<void> {
   if (authConnection) return authConnection
 
   authConnection = Promise.all([import('firebase/auth'), import('@/lib/firebase')])
-    .then(([firebaseAuth, { getFirebaseAuth }]) => {
+    .then(([firebaseAuth, { auth }]) => {
       if (!listeners.size) return
-      const auth = getFirebaseAuth()
       authUnsubscribe = firebaseAuth.onAuthStateChanged(
         auth,
-        (user) => {
+        (user : any) => {
           currentUser = user
           activeUserId = user?.uid ?? null
           if (user) {
@@ -167,7 +166,7 @@ function connectAuth(): Promise<void> {
             publish({ events: EMPTY_EVENTS, loading: false, error: null })
           }
         },
-        (error) => {
+        (error : any) => {
           currentUser = null
           activeUserId = null
           publish({

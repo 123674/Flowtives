@@ -1,9 +1,11 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, ArrowUpRight, CalendarDays, Check, Clock3, CloudUpload, FileText, Menu, MessageCircle, Sparkles, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUpRight, Calendar, CalendarDays, Check, CircleHelp, Clock3, CloudUpload, FileText, LayoutDashboard, LogOut, Menu, MessageCircle, Sparkles, User, X } from 'lucide-react'
 import Link from 'next/link'
 import Image from 'next/image'
+import { onAuthStateChanged, signOut, type User as FirebaseUser } from 'firebase/auth'
+import { auth } from '@/lib/firebase'
 import yourDayImage from './components/ftv.jpg'
 import featureImage from './components/ftv2.png'
 import studentImage from './components/ftv3.png'
@@ -46,7 +48,25 @@ export default function Home() {
   const [slideIndex, setSlideIndex] = useState(1)
   const [slideTransition, setSlideTransition] = useState(true)
   const [autoPlay, setAutoPlay] = useState(true)
+  const [user, setUser] = useState<FirebaseUser | null>(null)
+  const [accountOpen, setAccountOpen] = useState(false)
   const resumeAutoPlay = useRef<number | null>(null)
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      if (currentUser && (currentUser.emailVerified || currentUser.providerData.some((p) => p.providerId === 'google.com'))) {
+        setUser(currentUser)
+      } else {
+        setUser(null)
+      }
+    })
+    return () => unsubscribe()
+  }, [])
+
+  const handleSignOut = async () => {
+    setAccountOpen(false)
+    await signOut(auth)
+  }
 
   useEffect(() => {
     if (!autoPlay) return
@@ -91,7 +111,67 @@ export default function Home() {
           <Link href="#how-it-works" onClick={() => setMenuOpen(false)}>How it works</Link>
           <Link href="#features" onClick={() => setMenuOpen(false)}>Features</Link>
         </nav>
-        <div className="nav-actions"><Link className="nav-login" href="/signin">Sign in</Link><button className="nav-cta" onClick={startPlanning}>Try Flowtives <ArrowUpRight size={15}/></button></div>
+        <div className="nav-actions">
+          {user ? (
+            <div
+              className="nav-account"
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setAccountOpen(false)
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setAccountOpen(false)
+              }}
+            >
+              <button
+                type="button"
+                className="nav-avatar-btn"
+                aria-label="Account menu"
+                aria-haspopup="menu"
+                aria-expanded={accountOpen}
+                onClick={() => setAccountOpen((v) => !v)}
+              >
+                <User size={18} />
+              </button>
+              {accountOpen && (
+                <div className="nav-account-menu" role="menu">
+                  <div className="nav-account-head">
+                    <span className="nav-avatar-lg" aria-hidden="true">
+                      <User size={20} />
+                    </span>
+                    <div className="nav-account-meta">
+                      <strong>{user.displayName || 'My account'}</strong>
+                      {user.email && <small>{user.email}</small>}
+                    </div>
+                  </div>
+                  <Link href="/calendar" className="nav-account-item" role="menuitem" onClick={() => setAccountOpen(false)}>
+                    <Calendar size={17} aria-hidden="true" />
+                    Calendar
+                  </Link>
+                  <div className="nav-account-divider" />
+                  <Link href="/analytics" className="nav-account-item" role="menuitem" onClick={() => setAccountOpen(false)}>
+                    <LayoutDashboard size={17} aria-hidden="true" />
+                    Analytics dashboard
+                  </Link>
+                  <div className="nav-account-divider" />
+                  <Link href="/calendar/help" className="nav-account-item" role="menuitem" onClick={() => setAccountOpen(false)}>
+                    <CircleHelp size={17} aria-hidden="true" />
+                    Help &amp; feedback
+                  </Link>
+                  <div className="nav-account-divider" />
+                  <button type="button" className="nav-account-item" role="menuitem" onClick={handleSignOut}>
+                    <LogOut size={17} aria-hidden="true" />
+                    Sign out
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <Link className="nav-login" href="/signin">Sign in</Link>
+              <button className="nav-cta" onClick={startPlanning}>Try Flowtives <ArrowUpRight size={15}/></button>
+            </>
+          )}
+        </div>
         <button className="mobile-menu" aria-label="Toggle menu" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X size={22}/> : <Menu size={22}/>}</button>
       </header>
 
