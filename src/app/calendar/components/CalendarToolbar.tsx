@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { signOut as firebaseSignOut } from 'firebase/auth'
 import { ChevronLeft, ChevronRight, CircleHelp, LayoutDashboard, LogOut, Menu, Search, User, X } from 'lucide-react'
+import { signOut as firebaseSignOut, type User as FirebaseUser } from 'firebase/auth'
+import { auth } from '@/lib/firebase'
 import s from '../calendar.module.css'
 import { fmtRange, fromKey, shortDate, weekLabel, type CalEvent } from '../lib'
-import { getFirebaseAuth } from '@/lib/firebase'
 
 /** Where the account-menu links go. Change these once the pages exist. */
 const ANALYTICS_HREF = '/analytics'
@@ -16,13 +16,14 @@ const HELP_HREF = '/calendar/help'
 interface Props {
   weekStart: Date
   events: CalEvent[]
+  user?: FirebaseUser | null
   onMenu: () => void
   onToday: () => void
   onShift: (weeks: number) => void
   onPick: (ev: CalEvent) => void
 }
 
-export default function CalendarToolbar({ weekStart, events, onMenu, onToday, onShift, onPick }: Props) {
+export default function CalendarToolbar({ weekStart, events, user, onMenu, onToday, onShift, onPick }: Props) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [accountOpen, setAccountOpen] = useState(false)
@@ -37,9 +38,9 @@ export default function CalendarToolbar({ weekStart, events, onMenu, onToday, on
   const q = query.trim().toLowerCase()
   const results = q
     ? events
-        .filter((e) => e.title.toLowerCase().includes(q) || e.description.toLowerCase().includes(q))
-        .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))
-        .slice(0, 30)
+      .filter((e) => e.title.toLowerCase().includes(q) || e.description.toLowerCase().includes(q))
+      .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))
+      .slice(0, 30)
     : []
 
   const close = () => {
@@ -49,7 +50,7 @@ export default function CalendarToolbar({ weekStart, events, onMenu, onToday, on
 
   const signOut = async () => {
     try {
-      await firebaseSignOut(getFirebaseAuth())
+      await firebaseSignOut(auth)
       localStorage.removeItem('access_token')
       setSignOutError('')
       setAccountOpen(false)
@@ -57,6 +58,7 @@ export default function CalendarToolbar({ weekStart, events, onMenu, onToday, on
     } catch (error) {
       console.error('Could not sign out.', error)
       setSignOutError('Could not sign out. Please try again.')
+      await firebaseSignOut(auth)
     }
   }
 
@@ -177,7 +179,10 @@ export default function CalendarToolbar({ weekStart, events, onMenu, onToday, on
               <span className={s.avatarLg} aria-hidden="true">
                 <User size={20} />
               </span>
-              <strong>My account</strong>
+              <div className={s.accountMeta}>
+                <strong>{user?.displayName || 'My account'}</strong>
+                {user?.email && <small>{user.email}</small>}
+              </div>
             </div>
             <Link href={ANALYTICS_HREF} className={s.accountItem} role="menuitem" onClick={() => setAccountOpen(false)}>
               <LayoutDashboard size={17} aria-hidden="true" />
@@ -193,7 +198,7 @@ export default function CalendarToolbar({ weekStart, events, onMenu, onToday, on
               <LogOut size={17} aria-hidden="true" />
               Sign out
             </button>
-              {signOutError && <p className={s.error} role="alert">{signOutError}</p>}
+            {signOutError && <p className={s.error} role="alert">{signOutError}</p>}
           </div>
         )}
       </div>

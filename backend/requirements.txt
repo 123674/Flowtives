@@ -1,6 +1,10 @@
-fastapi
+fastapi[standard]
 uvicorn[standard]
 supabase
 python-dotenv
 python-jose[cryptography]
 pydantic[email]
+google-auth
+requests
+google-auth
+requests

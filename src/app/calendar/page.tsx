@@ -1,6 +1,9 @@
 'use client'
 
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useRouter } from 'next/navigation'
+import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth'
+import { auth } from '@/lib/firebase'
 import s from './calendar.module.css'
 import CalendarSidebar from './components/CalendarSidebar'
 import CalendarToolbar from './components/CalendarToolbar'
@@ -11,29 +14,45 @@ import WeekGrid from './components/WeekGrid'
 import { addDays, fromKey, fromMin, startOfDay, startOfWeek, toKey, toMin, type CalEvent, type Draft } from './lib'
 import { clock, eventStore } from './store'
 import type { TimetableSlot } from '@/lib/timetable'
+import { createEventApi, deleteEventApi, fetchEvents, updateEventApi } from './api'
 
 type Modal = { kind: 'form'; draft: Draft } | { kind: 'view'; id: string } | null
 
 export default function CalendarPage() {
   const nowTs = useSyncExternalStore(clock.subscribe, clock.getSnapshot, clock.getServerSnapshot)
-  const eventState = useSyncExternalStore(eventStore.subscribe, eventStore.getSnapshot, eventStore.getServerSnapshot)
-  const { events } = eventState
+  const [events, setEvents] = useState<CalEvent[]>([])
   const [selected, setSelected] = useState<Date | null>(null)
   const [modal, setModal] = useState<Modal>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
   const [focusReq, setFocusReq] = useState<{ minutes: number; n: number } | null>(null)
   const [highlightId, setHighlightId] = useState<string | null>(null)
+  const [user, setUser] = useState<FirebaseUser | null>(null)
+  const [authChecked, setAuthChecked] = useState(false)
+  const router = useRouter()
 
-  // First paint matches the server (no clock yet); the real calendar appears on hydration.
-  if (!nowTs) return <div className={`${s.root} flowtives-calendar`} aria-busy="true" />
-  if (eventState.loading) {
-    return (
-      <div className={`${s.root} flowtives-calendar`} aria-busy="true">
-        <p role="status">Loading your saved events…</p>
-      </div>
-    )
-  }
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (currentUser : any) => {
+      if (currentUser && (currentUser.emailVerified || currentUser.providerData.some((p : any) => p.providerId === 'google.com'))) {
+        setUser(currentUser)
+        try {
+          const loaded = await fetchEvents(currentUser)
+          setEvents(loaded)
+        } catch (err) {
+          console.warn('Could not load events from FastAPI:', err)
+        }
+      } else {
+        setUser(null)
+        setEvents([])
+        router.replace('/signin')
+      }
+      setAuthChecked(true)
+    })
+    return () => unsubscribe()
+  }, [router])
+
+  // First paint matches the server (no clock yet); also wait for auth check before showing calendar.
+  if (!nowTs || !authChecked || !user) return <div className={`${s.root} flowtives-calendar`} aria-busy="true" />
 
   const today = startOfDay(new Date(nowTs))
   const current = selected ?? today
@@ -48,20 +67,29 @@ export default function CalendarPage() {
     return blankDraft(toKey(current), fromMin(st), fromMin(st + 60))
   }
 
-  const upsert = async (ev: CalEvent) => {
-    const exists = events.some((e) => e.id === ev.id)
-    return eventStore.set(exists ? events.map((e) => (e.id === ev.id ? ev : e)) : [...events, ev])
-  }
-
   const save = async (ev: CalEvent) => {
-    if (!await upsert(ev)) return
-    setSelected(fromKey(ev.date))
-    setFocusReq((p) => ({ minutes: toMin(ev.start), n: (p?.n ?? 0) + 1 }))
-    setModal(null)
+    if (!user) return
+    const exists = events.some((e) => e.id === ev.id)
+    try {
+      const saved = exists ? await updateEventApi(user, ev) : await createEventApi(user, ev)
+      setEvents((prev) => (exists ? prev.map((e) => (e.id === ev.id ? saved : e)) : [...prev, saved]))
+      setSelected(fromKey(saved.date))
+      setFocusReq((p) => ({ minutes: toMin(saved.start), n: (p?.n ?? 0) + 1 }))
+      setModal(null)
+    } catch (err) {
+      console.error('Failed to save event:', err)
+    }
   }
 
   const remove = async (id: string) => {
-    if (await eventStore.set(events.filter((e) => e.id !== id))) setModal(null)
+    if (!user) return
+    try {
+      await deleteEventApi(user, id)
+      setEvents((prev) => prev.filter((e) => e.id !== id))
+      setModal(null)
+    } catch (err) {
+      console.error('Failed to delete event:', err)
+    }
   }
 
   const pick = (ev: CalEvent) => {
@@ -110,12 +138,13 @@ export default function CalendarPage() {
       <CalendarToolbar
         weekStart={weekStart}
         events={events}
+        user={user}
         onMenu={() => setSidebarOpen(true)}
         onToday={() => setSelected(today)}
         onShift={(w) => setSelected(addDays(current, w * 7))}
         onPick={pick}
       />
-      {eventState.error && <p className={s.error} role="alert">{eventState.error}</p>}
+      {/* {eventState.error && <p className={s.error} role="alert">{eventState.error}</p>} */}
       <div className={s.body}>
         <CalendarSidebar
           open={sidebarOpen}
