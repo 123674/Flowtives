@@ -1,9 +1,12 @@
 'use client'
 
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
-import { addDays, startOfWeek, toKey } from '../../calendar/lib'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useRouter } from 'next/navigation'
+import { onAuthStateChanged } from 'firebase/auth'
+import { auth } from '@/lib/firebase'
+import { addDays, startOfWeek, toKey, type CalEvent } from '../../calendar/lib'
+import { fetchEvents } from '../../calendar/api'
 import Link from 'next/link'
-import { eventStore } from '../../calendar/store'
 import {
   categorise,
   CATEGORIES,
@@ -46,15 +49,15 @@ function parseCustomCategories(serialized: string | null): string[] {
   return categories
 }
 
-function readStoredCategories(): { categories: string[]; message: string } {
+function readStoredCategories(storageKey: string): { categories: string[]; message: string } {
   if (typeof window === 'undefined') return { categories: [], message: '' }
   try {
     return {
-      categories: parseCustomCategories(window.localStorage.getItem(CUSTOM_CATEGORIES_KEY)),
+      categories: parseCustomCategories(window.localStorage.getItem(storageKey)),
       message: '',
     }
   } catch (error) {
-    console.error('Could not load custom analytics categories.', error)
+    console.warn('Could not load custom analytics categories.', error)
     return { categories: [], message: 'Saved custom categories could not be loaded from this browser.' }
   }
 }
@@ -98,14 +101,41 @@ function LoadingView() {
 }
 
 export default function AnalyticsPage() {
-  const events = useSyncExternalStore(eventStore.subscribe, eventStore.getSnapshot, eventStore.getServerSnapshot)
-  const eventsReady = events !== eventStore.getServerSnapshot()
+  const [events, setEvents] = useState<CalEvent[]>([])
+  const [eventsReady, setEventsReady] = useState(false)
+  const [userId, setUserId] = useState<string | null>(null)
+  const router = useRouter()
   const search = useSyncExternalStore(subscribeUrl, getUrlSnapshot, () => null)
   const [sameWeekMessage, setSameWeekMessage] = useState('')
   const [overrides, setOverrides] = useState<CategoryOverrides>({})
-  const [storedCategories] = useState(readStoredCategories)
-  const [customCategories, setCustomCategories] = useState(storedCategories.categories)
-  const [categoryMessage, setCategoryMessage] = useState(storedCategories.message)
+  const [customCategories, setCustomCategories] = useState<string[]>([])
+  const [categoryMessage, setCategoryMessage] = useState('')
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+      if (currentUser && (currentUser.emailVerified || currentUser.providerData.some((p) => p.providerId === 'google.com'))) {
+        setUserId(currentUser.uid)
+        const stored = readStoredCategories(`${CUSTOM_CATEGORIES_KEY}.${currentUser.uid}`)
+        setCustomCategories(stored.categories)
+        setCategoryMessage(stored.message)
+        try {
+          const loaded = await fetchEvents(currentUser)
+          setEvents(loaded)
+        } catch (err) {
+          console.warn('Could not load analytics events from FastAPI:', err)
+          setEvents([])
+        } finally {
+          setEventsReady(true)
+        }
+      } else {
+        setUserId(null)
+        setEvents([])
+        setEventsReady(false)
+        router.replace('/signin')
+      }
+    })
+    return () => unsubscribe()
+  }, [router])
   const selection = useMemo(() => search === null ? null : readUrl(search, new Date()), [search])
   const week = selection?.week ?? null
   const compareWeek = selection?.compare ?? null
@@ -179,9 +209,10 @@ export default function AnalyticsPage() {
 
     const nextCategories = [...customCategories, category]
     try {
-      window.localStorage.setItem(CUSTOM_CATEGORIES_KEY, JSON.stringify(nextCategories))
+      const storageKey = userId ? `${CUSTOM_CATEGORIES_KEY}.${userId}` : CUSTOM_CATEGORIES_KEY
+      window.localStorage.setItem(storageKey, JSON.stringify(nextCategories))
     } catch (error) {
-      console.error('Could not save custom analytics category.', error)
+      console.warn('Could not save custom analytics category.', error)
       const message = 'This category could not be saved in this browser.'
       setCategoryMessage(message)
       return message

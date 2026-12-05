@@ -127,7 +127,7 @@ export default function SignInPage() {
                     </form>
 
                     <div className="auth-divider">
-                        <span>OR</span>
+                        <span>or sign in with</span>
                     </div>
 
                     <button
