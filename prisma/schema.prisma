@@ -38,3 +38,19 @@ model EventsDB {
   userId      String
   user        UserDB   @relation(fields: [userId], references: [userID])
 }
+
+model CalendarEvent {
+  ownerId     String
+  id          String
+  title       String   @db.VarChar(120)
+  date        String   @db.VarChar(10)
+  start       String   @db.VarChar(5)
+  end         String   @db.VarChar(5)
+  description String   @default("")
+  color       String   @db.VarChar(20)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  @@id([ownerId, id])
+  @@index([ownerId, date])
+}

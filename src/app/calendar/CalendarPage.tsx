@@ -16,7 +16,8 @@ type Modal = { kind: 'form'; draft: Draft } | { kind: 'view'; id: string } | nul
 
 export default function CalendarPage() {
   const nowTs = useSyncExternalStore(clock.subscribe, clock.getSnapshot, clock.getServerSnapshot)
-  const events = useSyncExternalStore(eventStore.subscribe, eventStore.getSnapshot, eventStore.getServerSnapshot)
+  const eventState = useSyncExternalStore(eventStore.subscribe, eventStore.getSnapshot, eventStore.getServerSnapshot)
+  const { events } = eventState
   const [selected, setSelected] = useState<Date | null>(null)
   const [modal, setModal] = useState<Modal>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -26,6 +27,13 @@ export default function CalendarPage() {
 
   // First paint matches the server (no clock yet); the real calendar appears on hydration.
   if (!nowTs) return <div className={`${s.root} flowtives-calendar`} aria-busy="true" />
+  if (eventState.loading) {
+    return (
+      <div className={`${s.root} flowtives-calendar`} aria-busy="true">
+        <p role="status">Loading your saved events…</p>
+      </div>
+    )
+  }
 
   const today = startOfDay(new Date(nowTs))
   const current = selected ?? today
@@ -40,21 +48,20 @@ export default function CalendarPage() {
     return blankDraft(toKey(current), fromMin(st), fromMin(st + 60))
   }
 
-  const upsert = (ev: CalEvent) => {
+  const upsert = async (ev: CalEvent) => {
     const exists = events.some((e) => e.id === ev.id)
-    eventStore.set(exists ? events.map((e) => (e.id === ev.id ? ev : e)) : [...events, ev])
+    return eventStore.set(exists ? events.map((e) => (e.id === ev.id ? ev : e)) : [...events, ev])
   }
 
-  const save = (ev: CalEvent) => {
-    upsert(ev)
+  const save = async (ev: CalEvent) => {
+    if (!await upsert(ev)) return
     setSelected(fromKey(ev.date))
     setFocusReq((p) => ({ minutes: toMin(ev.start), n: (p?.n ?? 0) + 1 }))
     setModal(null)
   }
 
-  const remove = (id: string) => {
-    eventStore.set(events.filter((e) => e.id !== id))
-    setModal(null)
+  const remove = async (id: string) => {
+    if (await eventStore.set(events.filter((e) => e.id !== id))) setModal(null)
   }
 
   const pick = (ev: CalEvent) => {
@@ -66,7 +73,7 @@ export default function CalendarPage() {
 
   // A timetable repeats weekly on the matching weekdays. Store concrete events
   // for the next 8 weeks so they work with the existing week grid and AI tools.
-  const importTimetable = (slots: TimetableSlot[]): string => {
+  const importTimetable = async (slots: TimetableSlot[]): Promise<string | null> => {
     const groupId = `timetable-${Date.now()}`
     const weekStart = startOfWeek(today)
     const todayKey = toKey(today)
@@ -88,13 +95,14 @@ export default function CalendarPage() {
       }
     })
 
-    eventStore.set([...events.filter((e) => !e.id.startsWith('timetable-')), ...created])
+    const saved = await eventStore.set([...events.filter((e) => !e.id.startsWith('timetable-')), ...created])
+    if (!saved) return null
     setSelected(weekStart)
     return groupId
   }
 
   const undoImport = (groupId: string) => {
-    eventStore.set(events.filter((e) => !e.id.startsWith(`${groupId}-`)))
+    return eventStore.set(events.filter((e) => !e.id.startsWith(`${groupId}-`)))
   }
 
   const viewing = modal?.kind === 'view' ? events.find((e) => e.id === modal.id) : undefined
@@ -109,6 +117,7 @@ export default function CalendarPage() {
         onShift={(w) => setSelected(addDays(current, w * 7))}
         onPick={pick}
       />
+      {eventState.error && <p className={s.error} role="alert">{eventState.error}</p>}
       <div className={s.body}>
         <CalendarSidebar
           open={sidebarOpen}
@@ -136,10 +145,7 @@ export default function CalendarPage() {
               focusReq={focusReq}
               onCreate={(date, start, end) => setModal({ kind: 'form', draft: blankDraft(date, start, end) })}
               onOpen={(id) => setModal({ kind: 'view', id })}
-              onMove={(id, date, start, end) => {
-                const ev = events.find((e) => e.id === id)
-                if (ev) upsert({ ...ev, date, start, end })
-              }}
+              
             />
           </div>
         </main>

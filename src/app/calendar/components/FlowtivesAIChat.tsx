@@ -59,8 +59,8 @@ interface Props {
   onClose: () => void
   events: Draft[]
   onSuggest: (draft: Draft) => void
-  onImport: (slots: TimetableSlot[]) => string
-  onUndoImport: (groupId: string) => void
+  onImport: (slots: TimetableSlot[]) => Promise<string | null>
+  onUndoImport: (groupId: string) => Promise<boolean>
 }
 
 export default function FlowtivesAIChat({ open, onOpen, onClose, events, onSuggest, onImport, onUndoImport }: Props) {
@@ -161,7 +161,8 @@ export default function FlowtivesAIChat({ open, onOpen, onClose, events, onSugge
         return
       }
 
-      const groupId = onImport(slots)
+      const groupId = await onImport(slots)
+      if (!groupId) throw new Error('The timetable could not be saved. Please try again.')
       const count = slots.length
       setMsgs((m) => [...m, {
         id: nextId.current++,
@@ -224,8 +225,11 @@ export default function FlowtivesAIChat({ open, onOpen, onClose, events, onSugge
                   type="button"
                   className={s.aiUndo}
                   onClick={() => {
-                    onUndoImport(m.undoId!)
-                    setMsgs((prev) => prev.map((item) => item.id === m.id ? { ...item, undoId: undefined } : item))
+                    void onUndoImport(m.undoId!).then((removed) => {
+                      if (removed) {
+                        setMsgs((prev) => prev.map((item) => item.id === m.id ? { ...item, undoId: undefined } : item))
+                      }
+                    })
                   }}
                 >
                   Undo import
