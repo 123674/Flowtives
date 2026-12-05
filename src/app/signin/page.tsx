@@ -10,7 +10,7 @@ import {
     GoogleAuthProvider,
     signInWithPopup,
 } from 'firebase/auth'
-import { getFirebaseAuth } from '@/lib/firebase'
+import { auth } from '@/lib/firebase'
 
 export default function SignInPage() {
     const [error, setError] = useState<string | null>(null)
@@ -28,7 +28,7 @@ export default function SignInPage() {
 
         try {
             const userCredential = await signInWithEmailAndPassword(
-                getFirebaseAuth(),
+                auth,
                 email,
                 password
             )
@@ -68,7 +68,7 @@ export default function SignInPage() {
 
         try {
             const provider = new GoogleAuthProvider()
-            await signInWithPopup(getFirebaseAuth(), provider)
+            await signInWithPopup(auth, provider)
             router.push('/calendar')
         } catch (err: unknown) {
             const errorCode = (err as { code?: string }).code
