@@ -41,16 +41,19 @@ export default function SignUpPage() {
 
             setSuccess('Account created! Please check your email to verify your account before signing in.')
         } catch (err: unknown) {
+            console.error('Sign up error:', err)
             const errorCode = (err as { code?: string }).code
 
             if (errorCode === 'auth/email-already-in-use') {
                 setError('This email is already registered.')
-            } else if (errorCode === 'auth/weak-password') {
-                setError('Password should be at least 6 characters.')
+            } else if (errorCode === 'auth/weak-password' || errorCode === 'auth/password-does-not-meet-requirements') {
+                setError('Password does not meet the requirements (at least 6 characters).')
             } else if (errorCode === 'auth/invalid-email') {
                 setError('Please enter a valid email address.')
+            } else if (errorCode === 'auth/operation-not-allowed') {
+                setError('Email/password sign-up is not enabled in Firebase.')
             } else {
-                setError('Something went wrong. Please try again.')
+                setError(`Something went wrong (${errorCode || 'unknown'}). Please try again.`)
             }
         } finally {
             setLoading(false)

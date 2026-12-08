@@ -55,7 +55,7 @@ export default function SignInPage() {
             } else if (errorCode === 'auth/too-many-requests') {
                 setError('Too many attempts. Please try again later.')
             } else {
-                setError('Something went wrong. Please try again.')
+                setError(`Something went wrong (${errorCode || 'unknown'}). Please try again.`)
             }
         } finally {
             setLoading(false)
