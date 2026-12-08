@@ -32,21 +32,36 @@ export default function CalendarPage() {
   const router = useRouter()
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (currentUser : any) => {
-      if (currentUser && (currentUser.emailVerified || currentUser.providerData.some((p : any) => p.providerId === 'google.com'))) {
+    const unsubscribe = onAuthStateChanged(auth, async (currentUser: FirebaseUser | null) => {
+      if (currentUser && (currentUser.emailVerified || currentUser.providerData.some((p) => p.providerId === 'google.com'))) {
         setUser(currentUser)
+        setAuthChecked(true)
+
+        const cacheKey = `flowtives.calendar.events.v1.${currentUser.uid}`
+        try {
+          const cached = localStorage.getItem(cacheKey)
+          if (cached) setEvents(JSON.parse(cached))
+        } catch {
+          /* ignore cache read error */
+        }
+
         try {
           const loaded = await fetchEvents(currentUser)
           setEvents(loaded)
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify(loaded))
+          } catch {
+            /* ignore cache write error */
+          }
         } catch (err) {
           console.warn('Could not load events from FastAPI:', err)
         }
       } else {
         setUser(null)
         setEvents([])
+        setAuthChecked(true)
         router.replace('/signin')
       }
-      setAuthChecked(true)
     })
     return () => unsubscribe()
   }, [router])
@@ -67,12 +82,24 @@ export default function CalendarPage() {
     return blankDraft(toKey(current), fromMin(st), fromMin(st + 60))
   }
 
+  const updateCachedEvents = (uid: string, next: CalEvent[]) => {
+    try {
+      localStorage.setItem(`flowtives.calendar.events.v1.${uid}`, JSON.stringify(next))
+    } catch {
+      /* ignore cache write error */
+    }
+  }
+
   const save = async (ev: CalEvent) => {
     if (!user) return
     const exists = events.some((e) => e.id === ev.id)
     try {
       const saved = exists ? await updateEventApi(user, ev) : await createEventApi(user, ev)
-      setEvents((prev) => (exists ? prev.map((e) => (e.id === ev.id ? saved : e)) : [...prev, saved]))
+      setEvents((prev) => {
+        const next = exists ? prev.map((e) => (e.id === ev.id ? saved : e)) : [...prev, saved]
+        updateCachedEvents(user.uid, next)
+        return next
+      })
       setSelected(fromKey(saved.date))
       setFocusReq((p) => ({ minutes: toMin(saved.start), n: (p?.n ?? 0) + 1 }))
       setModal(null)
@@ -85,7 +112,11 @@ export default function CalendarPage() {
     if (!user) return
     try {
       await deleteEventApi(user, id)
-      setEvents((prev) => prev.filter((e) => e.id !== id))
+      setEvents((prev) => {
+        const next = prev.filter((e) => e.id !== id)
+        updateCachedEvents(user.uid, next)
+        return next
+      })
       setModal(null)
     } catch (err) {
       console.error('Failed to delete event:', err)
