@@ -2,24 +2,28 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
     signInWithEmailAndPassword,
     signOut,
     GoogleAuthProvider,
     signInWithPopup,
+    sendPasswordResetEmail,
 } from 'firebase/auth'
 import { auth } from '@/lib/firebase'
 
 export default function SignInPage() {
     const [error, setError] = useState<string | null>(null)
+    const [notice, setNotice] = useState<string | null>(null)
     const [loading, setLoading] = useState(false)
+    const emailRef = useRef<HTMLInputElement>(null)
     const router = useRouter()
 
     async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
         e.preventDefault()
         setError(null)
+        setNotice(null)
         setLoading(true)
 
         const form = new FormData(e.currentTarget)
@@ -64,6 +68,7 @@ export default function SignInPage() {
 
     async function handleGoogleSignIn() {
         setError(null)
+        setNotice(null)
         setLoading(true)
 
         try {
@@ -79,6 +84,36 @@ export default function SignInPage() {
                 setError('An account already exists with this email using another sign-in method.')
             } else {
                 setError('Google sign-in failed. Please try again.')
+            }
+        } finally {
+            setLoading(false)
+        }
+    }
+
+    async function handleForgotPassword(e: React.MouseEvent<HTMLAnchorElement>) {
+        e.preventDefault()
+        setError(null)
+        setNotice(null)
+
+        const email = emailRef.current?.value.trim() || ''
+        if (!email) {
+            setError('Enter your email address first, then click Forgot password.')
+            emailRef.current?.focus()
+            return
+        }
+
+        setLoading(true)
+        try {
+            await sendPasswordResetEmail(auth, email)
+            setNotice('Password reset email sent! Check your inbox (and spam folder).')
+        } catch (err: unknown) {
+            const errorCode = (err as { code?: string }).code
+            if (errorCode === 'auth/invalid-email') {
+                setError('Please enter a valid email address.')
+            } else if (errorCode === 'auth/too-many-requests') {
+                setError('Too many requests. Please try again later.')
+            } else {
+                setError(`Could not send reset email (${errorCode || 'unknown'}).`)
             }
         } finally {
             setLoading(false)
@@ -101,13 +136,14 @@ export default function SignInPage() {
                     <form className="signin-form" onSubmit={handleSubmit}>
                         <label htmlFor="email">Email address</label>
                         <input
+                            ref={emailRef}
                             id="email" name="email" type="email"
                             autoComplete="email" placeholder="you@example.com" required
                         />
 
                         <div className="signin-password-label">
                             <label htmlFor="password">Password</label>
-                            <a href="#forgot-password">Forgot password?</a>
+                            <a href="#forgot-password" onClick={handleForgotPassword}>Forgot password?</a>
                         </div>
                         <input
                             id="password" name="password" type="password"
@@ -120,6 +156,7 @@ export default function SignInPage() {
                         </label>
 
                         {error && <p style={{ color: 'red', fontSize: '0.875rem' }}>{error}</p>}
+                        {notice && <p style={{ color: 'green', fontSize: '0.875rem' }}>{notice}</p>}
 
                         <button type="submit" className="signin-submit" disabled={loading}>
                             {loading ? 'Signing in…' : 'Sign in'}
