@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, ArrowUpRight, Calendar, CalendarDays, Check, CircleHelp, Clock3, CloudUpload, FileText, LayoutDashboard, LogOut, Menu, MessageCircle, Sparkles, User, X } from 'lucide-react'
 import Link from 'next/link'
 import Image from 'next/image'
+import { useRouter } from 'next/navigation'
 import { onAuthStateChanged, signOut, type User as FirebaseUser } from 'firebase/auth'
 import { auth } from '@/lib/firebase'
 import yourDayImage from './components/ftv.jpg'
@@ -51,6 +52,7 @@ export default function Home() {
   const [user, setUser] = useState<FirebaseUser | null>(null)
   const [accountOpen, setAccountOpen] = useState(false)
   const resumeAutoPlay = useRef<number | null>(null)
+  const router = useRouter()
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
@@ -99,6 +101,10 @@ export default function Home() {
   const startPlanning = () => {
     setShowUpload(true)
     document.getElementById('top')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+
+  const planMyDay = () => {
+    router.push(user ? '/calendar' : '/signin')
   }
 
   return (
@@ -179,7 +185,7 @@ export default function Home() {
         <div className="eyebrow"><span className="eyebrow-spark"><Sparkles size={13}/></span> YOUR TIME, IN FLOW</div>
         <h1>Find yourself,<br/><span>In time.</span></h1>
         <p className="hero-subtitle">Your AI calendar for college, life, and everything in between.</p>
-        <div className="hero-buttons"><button className="primary-button" onClick={startPlanning}>Plan my day <span className="button-arrow"><ArrowRight size={19}/></span></button><Link href="#how-it-works" className="text-button">See how it works <ArrowUpRight size={15}/></Link></div>
+        <div className="hero-buttons"><button className="primary-button" onClick={planMyDay}>Plan my day <span className="button-arrow"><ArrowRight size={19}/></span></button><Link href="#how-it-works" className="text-button">See how it works <ArrowUpRight size={15}/></Link></div>
         <div className="hero-proof"><div className="avatar-stack"><span>J</span><span>A</span><span>M</span></div><span>Made for busy minds, not busywork.</span></div>
       </section>
 
@@ -253,7 +259,7 @@ export default function Home() {
       <section className="landing-section cta-band">
         <h2>Make time for what matters.</h2>
         <p>Start with your timetable. Make the plan your own.</p>
-        <button className="primary-button" onClick={startPlanning}>Plan my day <ArrowRight size={17}/></button>
+        <button className="primary-button" onClick={planMyDay}>Plan my day <ArrowRight size={17}/></button>
       </section>
 
       <footer className="landing-footer"><a className="wordmark" href="#top">Flowtives<span className="wordmark-dot">.</span></a><span>Make time for what matters.</span><nav aria-label="Footer"><a href="#how-it-works">How it works</a><a href="#your-day">Your day</a><a href="#features">Features</a></nav><span>© 2026 Flowtives</span></footer>
