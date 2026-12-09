@@ -1,6 +1,7 @@
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 import { NextResponse } from "next/server";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { OPENROUTER_API_KEY, OPENROUTER_MODEL, OPENROUTER_VISION_MODEL } from "@/lib/contants";
 import { ai as gemini, GEMINI_MODEL } from "@/lib/gemini";
 import { getOpenRouterClient } from "@/lib/openrouter";
@@ -11,6 +12,11 @@ import {
   type TimetableRange,
   type TimetableSlot,
 } from "@/lib/timetable";
+
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
+const require = createRequire(import.meta.url);
 
 const ALLOWED_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/webp", "image/gif"]);
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -24,7 +30,20 @@ interface TimetableResult {
 }
 
 async function extractPdfText(data: Uint8Array): Promise<string> {
-  const loadingTask = getDocument({ data, useSystemFonts: true });
+  if (typeof globalThis.DOMMatrix === "undefined") {
+    // Minimal shim so pdfjs-dist v5 initializes cleanly on Node serverless runtimes.
+    globalThis.DOMMatrix = class DOMMatrix {} as unknown as typeof globalThis.DOMMatrix;
+  }
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const workerPath = require.resolve("pdfjs-dist/legacy/build/pdf.worker.mjs");
+  pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(workerPath).href;
+
+  const loadingTask = pdfjs.getDocument({
+    data,
+    useSystemFonts: true,
+    disableFontFace: true,
+    isEvalSupported: false,
+  });
   try {
     const pdf = await loadingTask.promise;
     if (pdf.numPages > MAX_PDF_PAGES) {
@@ -73,7 +92,7 @@ async function runOpenRouter(base64: string, mimeType: string, filename: string)
     response_format: { type: "json_object" },
     max_tokens: 2000,
     temperature: 0,
-  }, { timeout: 60_000 });
+  }, { timeout: 25_000 });
 
   const text = completion.choices[0]?.message?.content;
   if (!text) throw new Error("OpenRouter returned no timetable.");
@@ -88,7 +107,7 @@ async function runGemini(base64: string, mimeType: string): Promise<TimetableRes
       responseMimeType: "application/json",
       maxOutputTokens: 4096,
       temperature: 0,
-      httpOptions: { timeout: 30_000 },
+      httpOptions: { timeout: 20_000 },
     },
   });
 
@@ -109,7 +128,7 @@ async function runOpenRouterText(text: string): Promise<TimetableResult> {
     response_format: { type: "json_object" },
     max_tokens: 2000,
     temperature: 0,
-  }, { timeout: 60_000 });
+  }, { timeout: 25_000 });
 
   const response = completion.choices[0]?.message?.content;
   if (!response) throw new Error("OpenRouter returned no timetable.");
@@ -124,7 +143,7 @@ async function runGeminiText(text: string): Promise<TimetableResult> {
       responseMimeType: "application/json",
       maxOutputTokens: 4096,
       temperature: 0,
-      httpOptions: { timeout: 30_000 },
+      httpOptions: { timeout: 20_000 },
     },
   });
   if (!response.text) throw new Error("Gemini returned no timetable.");

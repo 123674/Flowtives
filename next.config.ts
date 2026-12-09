@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   /* config options here */
   reactCompiler: true,
   serverExternalPackages: ["pdfjs-dist"],
+  outputFileTracingIncludes: {
+    "/api/ai/timetable": ["./node_modules/pdfjs-dist/**/*"],
+  },
   allowedDevOrigins: ["192.168.0.101","10.124.10.3"],
   async rewrites() {
     return [
