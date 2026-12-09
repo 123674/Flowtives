@@ -24,7 +24,7 @@ interface TimetableResult {
 }
 
 async function extractPdfText(data: Uint8Array): Promise<string> {
-  const loadingTask = getDocument({ data, useSystemFonts: true });
+  const loadingTask = getDocument({ data });
   try {
     const pdf = await loadingTask.promise;
     if (pdf.numPages > MAX_PDF_PAGES) {
