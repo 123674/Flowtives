@@ -107,10 +107,18 @@ test('prefers title and description keywords over rotating calendar colours', ()
   }), 'Social')
 
   assert.equal(categorise({
+    id: 'free-1',
+    title: 'Free time',
+    date: '2026-12-10',
+    description: '',
+    color: 'lavender',
+  }), 'Meals and breaks')
+
+  assert.equal(categorise({
     id: 'fallback-1',
     title: 'Evening catch-up',
     date: '2026-12-09',
     description: '',
-    color: 'peach',
-  }), 'Meals and breaks')
+    color: 'lavender',
+  }), 'Other')
 })

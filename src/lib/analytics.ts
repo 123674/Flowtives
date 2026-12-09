@@ -85,8 +85,8 @@ const KEYWORDS: Readonly<Record<BuiltInCategory, readonly string[]>> = {
   ],
   Study: ['study', 'studying', 'revise', 'revising', 'revision', 'review', 'reviewing', 'notes', 'assignment', 'assignments', 'homework', 'exam', 'exams', 'quiz', 'prep'],
   Fitness: ['badminton', 'gym', 'run', 'running', 'workout', 'yoga', 'swim', 'swimming', 'cycling', 'football', 'cricket', 'basketball', 'tennis'],
-  Social: ['friends', 'party', 'hangout', 'club', 'movie', 'gaming', 'game', 'games'],
-  'Meals and breaks': ['dinner', 'lunch', 'breakfast', 'break', 'breaks', 'coffee', 'reset', 'snack', 'tea', 'nap', 'rest'],
+  Social: ['friends', 'party', 'hangout', 'club', 'movie', 'gaming', 'game', 'games', 'larping', 'larp'],
+  'Meals and breaks': ['dinner', 'lunch', 'breakfast', 'break', 'breaks', 'coffee', 'reset', 'snack', 'tea', 'nap', 'rest', 'free time', 'downtime', 'chill', 'relax', 'sleep'],
   Personal: ['personal', 'appointment', 'errand', 'errands', 'laundry', 'doctor', 'dentist'],
   Other: [],
 }
@@ -97,13 +97,6 @@ function escapeRegex(value: string): string {
 
 function matchesKeyword(text: string, keyword: string): boolean {
   return new RegExp(`\\b${escapeRegex(keyword)}\\b`, 'i').test(text)
-}
-
-const COLOR_CATEGORY: Readonly<Record<EventColor, Category>> = {
-  lavender: 'Study',
-  mint: 'Fitness',
-  blue: 'Classes',
-  peach: 'Meals and breaks',
 }
 
 export const CATEGORY_COLORS: Readonly<Record<BuiltInCategory, EventColor>> = {
@@ -164,7 +157,7 @@ function isAnalyticsEvent(event: AnalyticsEvent): boolean {
   )
 }
 
-/** Match title keywords, then description keywords, and fall back to event colour when no keyword matches. */
+/** Match title keywords, then description keywords, and fall back to Other when no keyword matches. */
 export function categorise(event: AnalyticsEvent): Category {
   const matchText = (text: string): Category | undefined => {
     const trimmed = text.trim()
@@ -175,7 +168,7 @@ export function categorise(event: AnalyticsEvent): Category {
     return undefined
   }
 
-  return matchText(event.title) ?? matchText(event.description) ?? COLOR_CATEGORY[event.color] ?? 'Other'
+  return matchText(event.title) ?? matchText(event.description) ?? 'Other'
 }
 
 export function getWeekRange(date: Date, weekStart: number): WeekRange | null {
