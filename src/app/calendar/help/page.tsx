@@ -3,6 +3,7 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, Check, MessageCircle, Minus, Plus, X } from 'lucide-react'
+import { auth } from '@/lib/firebase'
 import s from './help.module.css'
 
 /** Placeholder: replace with your real support address. */
@@ -31,10 +32,28 @@ interface Payload {
   file: File | null
 }
 
-/** Not connected yet: replace the body with a real request, e.g. POST a FormData to `${process.env.NEXT_PUBLIC_FASTAPI_URL}/feedback`. */
+const API_URL = process.env.NEXT_PUBLIC_FASTAPI_URL || '/api/backend'
+
 async function sendFeedback(data: Payload): Promise<void> {
-  void data
-  await new Promise((resolve) => window.setTimeout(resolve, 700))
+  const form = new FormData()
+  form.append('kind', data.kind)
+  form.append('message', data.message)
+  form.append('email', data.email)
+  form.append('canContact', String(data.canContact))
+  if (data.file) form.append('file', data.file)
+
+  const headers: HeadersInit = {}
+  const token = await auth.currentUser?.getIdToken()
+  if (token) headers.Authorization = `Bearer ${token}`
+
+  const res = await fetch(`${API_URL}/feedback`, {
+    method: 'POST',
+    headers,
+    body: form,
+  })
+  if (!res.ok) {
+    throw new Error(`Failed to send feedback (${res.status})`)
+  }
 }
 
 function FeedbackCard() {
