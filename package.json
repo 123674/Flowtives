@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@google/genai": "^2.31.0",
+    "@napi-rs/canvas": "^0.1.100",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "@supabase/ssr": "^0.12.7",

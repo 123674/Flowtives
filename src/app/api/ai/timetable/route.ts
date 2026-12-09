@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { DOMMatrix, ImageData, Path2D } from "@napi-rs/canvas";
 import { OPENROUTER_API_KEY, OPENROUTER_MODEL, OPENROUTER_VISION_MODEL } from "@/lib/contants";
 import { ai as gemini, GEMINI_MODEL } from "@/lib/gemini";
 import { getOpenRouterClient } from "@/lib/openrouter";
@@ -23,7 +23,14 @@ interface TimetableResult {
   range?: TimetableRange;
 }
 
+export const runtime = "nodejs";
+
 async function extractPdfText(data: Uint8Array): Promise<string> {
+  if (!globalThis.DOMMatrix || !globalThis.ImageData || !globalThis.Path2D) {
+    Object.assign(globalThis, { DOMMatrix, ImageData, Path2D });
+  }
+
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const loadingTask = getDocument({ data });
   try {
     const pdf = await loadingTask.promise;
