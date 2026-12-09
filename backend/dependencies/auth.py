@@ -11,7 +11,7 @@ def get_current_user(
     creds: HTTPAuthorizationCredentials = Depends(security),
 ) -> dict:
     """Verify a Firebase ID token and return the authenticated user's claims."""
-    project_id = os.environ.get("FIREBASE_PROJECT_ID", "flowtives-20f5d")
+    project_id = os.environ.get("FIREBASE_PROJECT_ID") or "flowtives-20f5d"
 
     try:
         decoded = id_token.verify_firebase_token(

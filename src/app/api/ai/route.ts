@@ -8,6 +8,9 @@ import { ai as gemini, GEMINI_MODEL } from "@/lib/gemini";
 import { getOpenRouterClient } from "@/lib/openrouter";
 import { OPENROUTER_API_KEY, OPENROUTER_MODEL } from "@/lib/contants";
 
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
 const dateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
