@@ -10,6 +10,7 @@ import Link from 'next/link'
 import {
   categorise,
   CATEGORIES,
+  collectAnalyticsCategories,
   summariseWeek,
   type AnalyticsEvent,
   type Category,
@@ -141,7 +142,10 @@ export default function AnalyticsPage() {
   const compareWeek = selection?.compare ?? null
   const compareEnabled = selection?.compareEnabled ?? false
 
-  const categories = useMemo(() => [...CATEGORIES, ...customCategories], [customCategories])
+  const categories = useMemo(
+    () => collectAnalyticsCategories(events, customCategories),
+    [events, customCategories],
+  )
 
   const saveSelection = useCallback((nextWeek: Date, enabled: boolean, nextCompare: Date) => {
     const params = new URLSearchParams()

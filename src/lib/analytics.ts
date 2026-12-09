@@ -57,7 +57,9 @@ export interface WeekRange {
 
 export type CategoryResolver = (event: AnalyticsEvent) => Category
 
-const KEYWORDS: Readonly<Record<BuiltInCategory, readonly string[]>> = {
+const GROUPED_CATEGORIES = ['Classes', 'Study', 'Meals and breaks'] as const
+
+const KEYWORDS: Readonly<Record<(typeof GROUPED_CATEGORIES)[number], readonly string[]>> = {
   Classes: [
     'lecture',
     'lectures',
@@ -84,11 +86,7 @@ const KEYWORDS: Readonly<Record<BuiltInCategory, readonly string[]>> = {
     'full stack development',
   ],
   Study: ['study', 'studying', 'revise', 'revising', 'revision', 'review', 'reviewing', 'notes', 'assignment', 'assignments', 'homework', 'exam', 'exams', 'quiz', 'prep'],
-  Fitness: ['badminton', 'gym', 'run', 'running', 'workout', 'yoga', 'swim', 'swimming', 'cycling', 'football', 'cricket', 'basketball', 'tennis'],
-  Social: ['friends', 'party', 'hangout', 'club', 'movie', 'gaming', 'game', 'games', 'larping', 'larp'],
-  'Meals and breaks': ['dinner', 'lunch', 'breakfast', 'break', 'breaks', 'coffee', 'reset', 'snack', 'tea', 'nap', 'rest', 'free time', 'downtime', 'chill', 'relax', 'sleep'],
-  Personal: ['personal', 'appointment', 'errand', 'errands', 'laundry', 'doctor', 'dentist'],
-  Other: [],
+  'Meals and breaks': ['dinner', 'lunch', 'breakfast', 'break', 'breaks', 'coffee', 'reset', 'snack', 'tea', 'nap', 'rest'],
 }
 
 function escapeRegex(value: string): string {
@@ -97,6 +95,37 @@ function escapeRegex(value: string): string {
 
 function matchesKeyword(text: string, keyword: string): boolean {
   return new RegExp(`\\b${escapeRegex(keyword)}\\b`, 'i').test(text)
+}
+
+export function normalizeEventCategoryName(title: string): Category {
+  const cleaned = title.trim().replace(/\s+/g, ' ')
+  if (!cleaned) return 'Other'
+  const lower = cleaned.toLowerCase()
+  const builtIn = CATEGORIES.find((category) => category.toLowerCase() === lower)
+  if (builtIn) return builtIn
+  return lower.charAt(0).toUpperCase() + lower.slice(1)
+}
+
+export function collectAnalyticsCategories(
+  events: readonly AnalyticsEvent[],
+  customCategories: readonly Category[] = [],
+  categoryOf: CategoryResolver = categorise,
+): Category[] {
+  const seen = new Set<string>()
+  const result: Category[] = []
+  const add = (category: Category) => {
+    const trimmed = category.trim()
+    if (!trimmed) return
+    const key = trimmed.toLowerCase()
+    if (seen.has(key)) return
+    seen.add(key)
+    result.push(trimmed)
+  }
+
+  for (const category of CATEGORIES) add(category)
+  for (const event of events) add(categoryOf(event))
+  for (const category of customCategories) add(category)
+  return result
 }
 
 export const CATEGORY_COLORS: Readonly<Record<BuiltInCategory, EventColor>> = {
@@ -157,18 +186,18 @@ function isAnalyticsEvent(event: AnalyticsEvent): boolean {
   )
 }
 
-/** Match title keywords, then description keywords, and fall back to Other when no keyword matches. */
+/** Match academic/study/meal keywords first, otherwise group case-insensitively by event name. */
 export function categorise(event: AnalyticsEvent): Category {
   const matchText = (text: string): Category | undefined => {
     const trimmed = text.trim()
     if (!trimmed) return undefined
-    const matched = CATEGORIES.find((category) => KEYWORDS[category].some((word) => matchesKeyword(trimmed, word)))
+    const matched = GROUPED_CATEGORIES.find((category) => KEYWORDS[category].some((word) => matchesKeyword(trimmed, word)))
     if (matched) return matched
     if (/\broom\s+[a-z0-9]/i.test(trimmed)) return 'Classes'
     return undefined
   }
 
-  return matchText(event.title) ?? matchText(event.description) ?? 'Other'
+  return matchText(event.title) ?? matchText(event.description) ?? normalizeEventCategoryName(event.title)
 }
 
 export function getWeekRange(date: Date, weekStart: number): WeekRange | null {

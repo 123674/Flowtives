@@ -34,7 +34,9 @@ function Change({ difference, baseline }: { difference: number; baseline: number
 function CategoryBreakdown({ current, compared, compareEnabled }: { current: WeekSummary; compared: WeekSummary; compareEnabled: boolean }) {
   const comparedTotal = compared.totalMinutes
   const currentTotal = current.totalMinutes
-  const categories = [...current.categories].sort((a, b) => current.minutesByCategory[b] - current.minutesByCategory[a] || a.localeCompare(b))
+  const categories = [...current.categories]
+    .filter((category) => (current.minutesByCategory[category] ?? 0) > 0 || (compareEnabled && (compared.minutesByCategory[category] ?? 0) > 0))
+    .sort((a, b) => current.minutesByCategory[b] - current.minutesByCategory[a] || a.localeCompare(b))
   const differences = compareWeeks(current, compared)
 
   return (
@@ -129,7 +131,9 @@ function StudyConsistency({ current }: { current: WeekSummary }) {
 
 function CategoryTable({ current, compared, compareEnabled }: { current: WeekSummary; compared: WeekSummary; compareEnabled: boolean }) {
   const difference = compareWeeks(current, compared)
-  const categories = [...current.categories].sort((a, b) => current.minutesByCategory[b] - current.minutesByCategory[a] || a.localeCompare(b))
+  const categories = [...current.categories]
+    .filter((category) => (current.minutesByCategory[category] ?? 0) > 0 || (compareEnabled && (compared.minutesByCategory[category] ?? 0) > 0))
+    .sort((a, b) => current.minutesByCategory[b] - current.minutesByCategory[a] || a.localeCompare(b))
   return (
     <section className={styles['an-card']} aria-labelledby="an-table-heading">
       <div className={styles['an-sectionHead']}><div><h2 id="an-table-heading">Category details</h2><p>Accessible totals for this week and the comparison week</p></div></div>

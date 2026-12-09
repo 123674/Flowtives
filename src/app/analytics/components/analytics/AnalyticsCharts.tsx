@@ -136,7 +136,7 @@ function SubjectBreakdown({ current }: { current: WeekSummary }) {
           <div className={styles['an-donutCenter']}><strong>{durationLabel(total)}</strong><span>planned</span></div>
         </div>
         <ul className={styles['an-subjectLegend']}>
-          {segments.map(({ category, minutes, color }) => (
+          {segments.filter((segment) => segment.minutes > 0).map(({ category, minutes, color }) => (
             <li key={category}><span><i style={{ backgroundColor: color }} />{category}</span><strong>{durationLabel(minutes)}</strong></li>
           ))}
         </ul>

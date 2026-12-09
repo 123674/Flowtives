@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CATEGORIES, categorise, categoryColor, compareWeeks, formatPercentChange, getWeekRange, summariseWeek } from './analytics.ts'
+import { CATEGORIES, categorise, categoryColor, collectAnalyticsCategories, compareWeeks, formatPercentChange, getWeekRange, summariseWeek } from './analytics.ts'
 
 const event = (id, date, start, end) => ({
   id,
@@ -104,21 +104,61 @@ test('prefers title and description keywords over rotating calendar colours', ()
     date: '2026-12-09',
     description: '',
     color: 'lavender',
-  }), 'Social')
+  }), 'Gaming')
+
+  assert.equal(categorise({
+    id: 'social-2',
+    title: 'GAMING',
+    date: '2026-12-09',
+    description: '',
+    color: 'blue',
+  }), 'Gaming')
+
+  assert.equal(categorise({
+    id: 'larp-1',
+    title: 'larping',
+    date: '2026-12-10',
+    description: '',
+    color: 'peach',
+  }), 'Larping')
 
   assert.equal(categorise({
     id: 'free-1',
+    title: 'FRee',
+    date: '2026-12-10',
+    description: '',
+    color: 'lavender',
+  }), 'Free')
+
+  assert.equal(categorise({
+    id: 'free-2',
+    title: 'free',
+    date: '2026-12-10',
+    description: '',
+    color: 'mint',
+  }), 'Free')
+
+  assert.equal(categorise({
+    id: 'free-3',
     title: 'Free time',
     date: '2026-12-10',
     description: '',
     color: 'lavender',
-  }), 'Meals and breaks')
+  }), 'Free time')
 
   assert.equal(categorise({
-    id: 'fallback-1',
-    title: 'Evening catch-up',
+    id: 'meal-1',
+    title: 'Lunch break',
     date: '2026-12-09',
     description: '',
     color: 'lavender',
-  }), 'Other')
+  }), 'Meals and breaks')
+
+  const collected = collectAnalyticsCategories([
+    { id: '1', title: 'FRee', date: '2026-12-10', description: '', color: 'lavender' },
+    { id: '2', title: 'free', date: '2026-12-10', description: '', color: 'mint' },
+    { id: '3', title: 'larping', date: '2026-12-10', description: '', color: 'peach' },
+  ])
+  assert.equal(collected.filter((c) => c.toLowerCase() === 'free').length, 1)
+  assert.ok(collected.includes('Larping'))
 })
