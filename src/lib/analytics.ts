@@ -58,13 +58,45 @@ export interface WeekRange {
 export type CategoryResolver = (event: AnalyticsEvent) => Category
 
 const KEYWORDS: Readonly<Record<BuiltInCategory, readonly string[]>> = {
-  Classes: ['lecture', 'class', 'lab', 'seminar'],
-  Study: ['study', 'revise', 'review', 'notes', 'assignment', 'homework', 'exam'],
-  Fitness: ['badminton', 'gym', 'run', 'workout', 'yoga', 'swim'],
-  Social: ['friends', 'party', 'hangout', 'club', 'movie'],
-  'Meals and breaks': ['dinner', 'lunch', 'breakfast', 'break', 'coffee', 'reset'],
-  Personal: ['personal', 'appointment', 'errand', 'laundry'],
+  Classes: [
+    'lecture',
+    'lectures',
+    'class',
+    'classes',
+    'lab',
+    'labs',
+    'seminar',
+    'seminars',
+    'tutorial',
+    'tutorials',
+    'workshop',
+    'workshops',
+    'proctor',
+    'course',
+    'dip-math',
+    'mathematics',
+    'statistics',
+    'data structures',
+    'database management',
+    'object oriented',
+    'digital logic',
+    'computer organization',
+    'full stack development',
+  ],
+  Study: ['study', 'studying', 'revise', 'revising', 'revision', 'review', 'reviewing', 'notes', 'assignment', 'assignments', 'homework', 'exam', 'exams', 'quiz', 'prep'],
+  Fitness: ['badminton', 'gym', 'run', 'running', 'workout', 'yoga', 'swim', 'swimming', 'cycling', 'football', 'cricket', 'basketball', 'tennis'],
+  Social: ['friends', 'party', 'hangout', 'club', 'movie', 'gaming', 'game', 'games'],
+  'Meals and breaks': ['dinner', 'lunch', 'breakfast', 'break', 'breaks', 'coffee', 'reset', 'snack', 'tea', 'nap', 'rest'],
+  Personal: ['personal', 'appointment', 'errand', 'errands', 'laundry', 'doctor', 'dentist'],
   Other: [],
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function matchesKeyword(text: string, keyword: string): boolean {
+  return new RegExp(`\\b${escapeRegex(keyword)}\\b`, 'i').test(text)
 }
 
 const COLOR_CATEGORY: Readonly<Record<EventColor, Category>> = {
@@ -132,16 +164,18 @@ function isAnalyticsEvent(event: AnalyticsEvent): boolean {
   )
 }
 
-/** Match titles before descriptions; stored calendar colours take precedence over keywords. */
+/** Match title keywords, then description keywords, and fall back to event colour when no keyword matches. */
 export function categorise(event: AnalyticsEvent): Category {
-  const colorCategory = COLOR_CATEGORY[event.color]
-  if (colorCategory) return colorCategory
-
-  const matchText = (text: string) => {
-    const lower = text.toLowerCase()
-    return CATEGORIES.find((category) => KEYWORDS[category].some((word) => lower.includes(word)))
+  const matchText = (text: string): Category | undefined => {
+    const trimmed = text.trim()
+    if (!trimmed) return undefined
+    const matched = CATEGORIES.find((category) => KEYWORDS[category].some((word) => matchesKeyword(trimmed, word)))
+    if (matched) return matched
+    if (/\broom\s+[a-z0-9]/i.test(trimmed)) return 'Classes'
+    return undefined
   }
-  return matchText(event.title) ?? matchText(event.description) ?? 'Other'
+
+  return matchText(event.title) ?? matchText(event.description) ?? COLOR_CATEGORY[event.color] ?? 'Other'
 }
 
 export function getWeekRange(date: Date, weekStart: number): WeekRange | null {

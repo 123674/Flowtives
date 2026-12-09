@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CATEGORIES, categoryColor, compareWeeks, formatPercentChange, getWeekRange, summariseWeek } from './analytics.ts'
+import { CATEGORIES, categorise, categoryColor, compareWeeks, formatPercentChange, getWeekRange, summariseWeek } from './analytics.ts'
 
 const event = (id, date, start, end) => ({
   id,
@@ -71,4 +71,46 @@ test('keeps week and duration calculations aligned to local days across DST', ()
   assert.equal(range.end.getDate(), 14)
   assert.equal(summary.days[0].totalMinutes, 60)
   assert.equal(summary.days.length, 7)
+})
+
+test('prefers title and description keywords over rotating calendar colours', () => {
+  assert.equal(categorise({
+    id: 'cls-1',
+    title: 'Data Structures',
+    date: '2026-12-09',
+    description: 'Room 220',
+    color: 'mint',
+  }), 'Classes')
+
+  assert.equal(categorise({
+    id: 'cls-2',
+    title: 'Full Stack Development Lab',
+    date: '2026-12-10',
+    description: 'LAB 401',
+    color: 'peach',
+  }), 'Classes')
+
+  assert.equal(categorise({
+    id: 'study-1',
+    title: 'study',
+    date: '2026-12-10',
+    description: '',
+    color: 'mint',
+  }), 'Study')
+
+  assert.equal(categorise({
+    id: 'social-1',
+    title: 'gaming',
+    date: '2026-12-09',
+    description: '',
+    color: 'lavender',
+  }), 'Social')
+
+  assert.equal(categorise({
+    id: 'fallback-1',
+    title: 'Evening catch-up',
+    date: '2026-12-09',
+    description: '',
+    color: 'peach',
+  }), 'Meals and breaks')
 })
