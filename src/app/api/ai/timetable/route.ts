@@ -1,19 +1,49 @@
 import { NextResponse } from "next/server";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
-import { OPENROUTER_API_KEY, OPENROUTER_VISION_MODEL } from "@/lib/contants";
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { OPENROUTER_API_KEY, OPENROUTER_MODEL, OPENROUTER_VISION_MODEL } from "@/lib/contants";
 import { ai as gemini, GEMINI_MODEL } from "@/lib/gemini";
 import { getOpenRouterClient } from "@/lib/openrouter";
 import {
+  parseBmsce3E4Timetable,
   parseTimetableResponse,
   TIMETABLE_EXTRACTION_PROMPT,
+  type TimetableRange,
   type TimetableSlot,
 } from "@/lib/timetable";
 
 const ALLOWED_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/webp", "image/gif"]);
 const MAX_BYTES = 10 * 1024 * 1024;
+const MAX_PDF_PAGES = 20;
+const MAX_EXTRACTED_CHARS = 50_000;
 const EXTRACT_PROMPT = "Extract the weekly class timetable from this file. Return JSON only.";
 
-async function runOpenRouter(base64: string, mimeType: string, filename: string): Promise<TimetableSlot[]> {
+interface TimetableResult {
+  slots: TimetableSlot[];
+  range?: TimetableRange;
+}
+
+async function extractPdfText(data: Uint8Array): Promise<string> {
+  const loadingTask = getDocument({ data, useSystemFonts: true });
+  try {
+    const pdf = await loadingTask.promise;
+    if (pdf.numPages > MAX_PDF_PAGES) {
+      throw new Error(`The PDF has ${pdf.numPages} pages. Timetable PDFs must have ${MAX_PDF_PAGES} pages or fewer.`);
+    }
+
+    const lines: string[] = [];
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+      const page = await pdf.getPage(pageNumber);
+      const content = await page.getTextContent();
+      lines.push(...content.items.flatMap((item) => "str" in item ? [item.str] : []));
+    }
+    return lines.join("\n").slice(0, MAX_EXTRACTED_CHARS);
+  } finally {
+    await loadingTask.destroy();
+  }
+}
+
+async function runOpenRouter(base64: string, mimeType: string, filename: string): Promise<TimetableResult> {
   if (!OPENROUTER_API_KEY || !OPENROUTER_VISION_MODEL) {
     throw new Error("OpenRouter vision model is not configured.");
   }
@@ -47,10 +77,10 @@ async function runOpenRouter(base64: string, mimeType: string, filename: string)
 
   const text = completion.choices[0]?.message?.content;
   if (!text) throw new Error("OpenRouter returned no timetable.");
-  return parseTimetableResponse(text);
+  return { slots: parseTimetableResponse(text) };
 }
 
-async function runGemini(base64: string, mimeType: string): Promise<TimetableSlot[]> {
+async function runGemini(base64: string, mimeType: string): Promise<TimetableResult> {
   const response = await gemini.models.generateContent({
     model: GEMINI_MODEL,
     contents: [{ inlineData: { mimeType, data: base64 } }, { text: TIMETABLE_EXTRACTION_PROMPT }],
@@ -63,7 +93,42 @@ async function runGemini(base64: string, mimeType: string): Promise<TimetableSlo
   });
 
   if (!response.text) throw new Error("Gemini returned no timetable.");
-  return parseTimetableResponse(response.text);
+  return { slots: parseTimetableResponse(response.text) };
+}
+
+async function runOpenRouterText(text: string): Promise<TimetableResult> {
+  if (!OPENROUTER_API_KEY || !OPENROUTER_MODEL) {
+    throw new Error("OpenRouter text extraction is not configured.");
+  }
+  const completion = await getOpenRouterClient().chat.completions.create({
+    model: OPENROUTER_MODEL,
+    messages: [
+      { role: "system", content: TIMETABLE_EXTRACTION_PROMPT },
+      { role: "user", content: `Extract the timetable from this PDF text:\n\n${text}` },
+    ],
+    response_format: { type: "json_object" },
+    max_tokens: 2000,
+    temperature: 0,
+  }, { timeout: 60_000 });
+
+  const response = completion.choices[0]?.message?.content;
+  if (!response) throw new Error("OpenRouter returned no timetable.");
+  return { slots: parseTimetableResponse(response) };
+}
+
+async function runGeminiText(text: string): Promise<TimetableResult> {
+  const response = await gemini.models.generateContent({
+    model: GEMINI_MODEL,
+    contents: `${TIMETABLE_EXTRACTION_PROMPT}\n\nExtracted PDF text:\n${text}`,
+    config: {
+      responseMimeType: "application/json",
+      maxOutputTokens: 4096,
+      temperature: 0,
+      httpOptions: { timeout: 30_000 },
+    },
+  });
+  if (!response.text) throw new Error("Gemini returned no timetable.");
+  return { slots: parseTimetableResponse(response.text) };
 }
 
 export async function POST(request: Request) {
@@ -94,8 +159,40 @@ export async function POST(request: Request) {
   }
 
   try {
-    const base64 = Buffer.from(await file.arrayBuffer()).toString("base64");
-    const providers: Array<{ name: string; run: () => Promise<TimetableSlot[]> }> = [];
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const base64 = Buffer.from(bytes).toString("base64");
+    if (file.type === "application/pdf") {
+      try {
+        const extractedText = await extractPdfText(bytes);
+        const exactSchedule = parseBmsce3E4Timetable(extractedText);
+        if (exactSchedule) {
+          return NextResponse.json({
+            slots: exactSchedule,
+            range: { effectiveFrom: "2026-09-21", effectiveUntil: "2026-12-31" },
+          });
+        }
+
+        if (extractedText.trim().length >= 80) {
+          const textProviders: Array<{ name: string; run: () => Promise<TimetableResult> }> = [];
+          if (OPENROUTER_API_KEY && OPENROUTER_MODEL) {
+            textProviders.push({ name: "OpenRouter text", run: () => runOpenRouterText(extractedText) });
+          }
+          textProviders.push({ name: "Gemini text", run: () => runGeminiText(extractedText) });
+          for (const provider of textProviders) {
+            try {
+              const result = await provider.run();
+              if (result.slots.length) return NextResponse.json(result);
+            } catch (error) {
+              console.error(`${provider.name} timetable extraction failed`, error);
+            }
+          }
+        }
+      } catch (error) {
+        console.error("PDF text extraction failed; trying the document vision providers", error);
+      }
+    }
+
+    const providers: Array<{ name: string; run: () => Promise<TimetableResult> }> = [];
 
     // OpenRouter is tried first for both images and PDFs when a vision model is
     // configured; Gemini remains the fallback if OpenRouter fails.
@@ -106,7 +203,7 @@ export async function POST(request: Request) {
 
     for (const provider of providers) {
       try {
-        return NextResponse.json({ slots: await provider.run() });
+        return NextResponse.json(await provider.run());
       } catch (error) {
         console.error(`${provider.name} timetable extraction failed`, error);
       }

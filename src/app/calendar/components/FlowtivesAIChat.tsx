@@ -4,31 +4,37 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowUp, FileUp, Sparkles, X } from 'lucide-react'
 import { z } from 'zod'
 import s from '../calendar.module.css'
-import { toKey, type Draft } from '../lib'
-import type { TimetableSlot } from '@/lib/timetable'
+import { toKey, type CalEvent, type CalendarChange } from '../lib'
+import type { TimetableRange, TimetableSlot } from '@/lib/timetable'
 import FormattedText from './FormattedText'
 
 interface Msg {
   id: number
   role: 'ai' | 'user'
   text: string
-  action?: { label: string; draft: Draft }
+  changes?: CalendarChange[]
   undoId?: string
 }
 
 const SUGGESTIONS = ['Plan my week', 'Find time to study', 'Organize my tasks', 'Make room for breaks']
+const eventSchema = z.object({
+  id: z.string().optional(),
+  title: z.string(),
+  date: z.string(),
+  start: z.string(),
+  end: z.string(),
+  description: z.string(),
+  color: z.enum(['lavender', 'mint', 'blue', 'peach']),
+})
+const savedEventSchema = eventSchema.extend({ id: z.string() })
+const changeSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('create'), event: eventSchema }),
+  z.object({ action: z.literal('update'), before: savedEventSchema, event: savedEventSchema }),
+  z.object({ action: z.literal('delete'), before: savedEventSchema }),
+])
 const responseSchema = z.object({
   text: z.string().optional(),
-  proposedEvents: z.array(
-      z.object({
-        title: z.string(),
-        date: z.string(),
-        start: z.string(),
-        end: z.string(),
-        description: z.string(),
-        color: z.enum(['lavender', 'mint', 'blue', 'peach']),
-      }),
-    ).optional(),
+  proposedChanges: z.array(changeSchema).optional(),
   error: z.string().optional(),
 })
 async function readJson(response: Response): Promise<unknown> {
@@ -41,6 +47,10 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
+const timetableRangeSchema = z.object({
+  effectiveFrom: z.string(),
+  effectiveUntil: z.string(),
+})
 const uploadSchema = z.object({
   slots: z.array(z.object({
     weekday: z.number().int().min(0).max(6),
@@ -50,6 +60,7 @@ const uploadSchema = z.object({
     description: z.string(),
     color: z.enum(['lavender', 'mint', 'blue', 'peach']),
   })).optional(),
+  range: timetableRangeSchema.optional(),
   error: z.string().optional(),
 })
 
@@ -57,19 +68,20 @@ interface Props {
   open: boolean
   onOpen: () => void
   onClose: () => void
-  events: Draft[]
-  onSuggest: (draft: Draft) => void
-  onImport: (slots: TimetableSlot[]) => Promise<string | null>
+  events: CalEvent[]
+  onApplyChanges: (changes: CalendarChange[]) => Promise<{ applied: number; error?: string }>
+  onImport: (slots: TimetableSlot[], range?: TimetableRange) => Promise<string | null>
   onUndoImport: (groupId: string) => Promise<boolean>
 }
 
-export default function FlowtivesAIChat({ open, onOpen, onClose, events, onSuggest, onImport, onUndoImport }: Props) {
+export default function FlowtivesAIChat({ open, onOpen, onClose, events, onApplyChanges, onImport, onUndoImport }: Props) {
   const [msgs, setMsgs] = useState<Msg[]>([
-    { id: 0, role: 'ai', text: 'Ask me about your calendar, upload a timetable, or tell me what event you would like to add.' },
+    { id: 0, role: 'ai', text: 'Ask about your calendar, request multiple event changes, or upload a timetable.' },
   ])
   const [text, setText] = useState('')
   const [thinking, setThinking] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [applyingId, setApplyingId] = useState<number | null>(null)
   const logRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const nextId = useRef(1)
@@ -109,35 +121,47 @@ export default function FlowtivesAIChat({ open, onOpen, onClose, events, onSugge
       if (!result.success) throw new Error('The AI service returned an invalid response.')
       if (result.data.error) throw new Error(result.data.error)
       if (!response.ok) throw new Error('The AI request failed.')
-      const { text: reply, proposedEvents } = result.data
-      if (typeof reply !== 'string' || !proposedEvents) {
+      const { text: reply, proposedChanges } = result.data
+      if (typeof reply !== 'string' || !proposedChanges) {
         throw new Error('The AI service returned an incomplete response.')
       }
 
-      const actions = proposedEvents.map((draft) => ({
-        label: `Review and add “${draft.title}”`,
-        draft,
-      }))
       setMsgs((m) => [
         ...m,
         {
           id: nextId.current++,
           role: 'ai',
           text: reply,
-          ...(actions.length === 1 ? { action: actions[0] } : {}),
+          ...(proposedChanges.length ? { changes: proposedChanges } : {}),
         },
-        ...actions.slice(1).map((action) => ({
-          id: nextId.current++,
-          role: 'ai' as const,
-          text: 'Here is another event draft:',
-          action,
-        })),
       ])
     } catch (error) {
       const message = error instanceof Error ? error.message : 'The AI request failed. Please try again.'
       setMsgs((m) => [...m, { id: nextId.current++, role: 'ai', text: message }])
     } finally {
       setThinking(false)
+    }
+  }
+
+  const applyChanges = async (messageId: number, changes: CalendarChange[]) => {
+    if (applyingId !== null) return
+    setApplyingId(messageId)
+    try {
+      const result = await onApplyChanges(changes)
+      setMsgs((messages) => messages.map((message) => {
+        if (message.id !== messageId) return message
+        const summary = result.error
+          ? `${result.applied} of ${changes.length} change${changes.length === 1 ? '' : 's'} applied. ${result.error}`
+          : `Applied ${result.applied} calendar change${result.applied === 1 ? '' : 's'}.`
+        return { ...message, text: `${message.text}\n\n${summary}`, changes: undefined }
+      }))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'The calendar changes could not be applied.'
+      setMsgs((messages) => messages.map((item) =>
+        item.id === messageId ? { ...item, text: `${item.text}\n\n${message}`, changes: undefined } : item,
+      ))
+    } finally {
+      setApplyingId(null)
     }
   }
 
@@ -161,13 +185,16 @@ export default function FlowtivesAIChat({ open, onOpen, onClose, events, onSugge
         return
       }
 
-      const groupId = await onImport(slots)
+      const groupId = await onImport(slots, result.data.range)
       if (!groupId) throw new Error('The timetable could not be saved. Please try again.')
       const count = slots.length
+      const repeatMessage = result.data.range
+        ? `from ${result.data.range.effectiveFrom} through ${result.data.range.effectiveUntil}`
+        : 'for the next 8 weeks'
       setMsgs((m) => [...m, {
         id: nextId.current++,
         role: 'ai',
-        text: `**Timetable added.** I found ${count} weekly class${count === 1 ? '' : 'es'} and repeated ${count === 1 ? 'it' : 'them'} on the matching weekdays for the next 8 weeks.`,
+        text: `**Timetable added.** I found ${count} weekly class${count === 1 ? '' : 'es'} and repeated ${count === 1 ? 'it' : 'them'} on the matching weekdays ${repeatMessage}.`,
         undoId: groupId,
       }])
     } catch (error) {
@@ -200,7 +227,7 @@ export default function FlowtivesAIChat({ open, onOpen, onClose, events, onSugge
           </span>
           <div className={s.aiHeadText}>
             <h2>Plan with Flowtives</h2>
-            <small>Upload a timetable or ask about your events</small>
+            <small>Upload a timetable or add, update, and remove events</small>
           </div>
           <button type="button" className={s.iconBtn} aria-label="Close planner" onClick={onClose}>
             <X size={18} />
@@ -211,14 +238,24 @@ export default function FlowtivesAIChat({ open, onOpen, onClose, events, onSugge
           {msgs.map((m) => (
             <div key={m.id} className={m.role === 'ai' ? s.aiBubble : s.userBubble}>
               {m.role === 'ai' ? <FormattedText text={m.text} /> : m.text}
-              {m.action && (
-                <button
-                  type="button"
-                  className={s.aiAction}
-                  onClick={() => onSuggest(m.action!.draft)}
-                >
-                  {m.action.label}
-                </button>
+              {m.changes && (
+                <>
+                  <ul className={s.aiList}>
+                    {m.changes.map((change, index) => {
+                      const event = change.action === 'delete' ? change.before : change.event
+                      const verb = change.action === 'create' ? 'Add' : change.action === 'update' ? 'Update' : 'Delete'
+                      return <li key={`${change.action}-${event.id ?? index}-${index}`}>{verb}: {event.title} — {event.date} {event.start}–{event.end}</li>
+                    })}
+                  </ul>
+                  <button
+                    type="button"
+                    className={s.aiAction}
+                    disabled={applyingId === m.id}
+                    onClick={() => void applyChanges(m.id, m.changes!)}
+                  >
+                    {applyingId === m.id ? 'Applying changes…' : `Apply ${m.changes.length} calendar change${m.changes.length === 1 ? '' : 's'}`}
+                  </button>
+                </>
               )}
               {m.undoId && (
                 <button

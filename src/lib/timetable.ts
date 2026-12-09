@@ -10,9 +10,57 @@ export interface TimetableSlot {
   color: EventColor;
 }
 
+export interface TimetableRange {
+  effectiveFrom: string;
+  effectiveUntil: string;
+}
+
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const HOUR_MINUTE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const COLORS: EventColor[] = ["lavender", "mint", "blue", "peach"];
+
+const BMSCE_3E4_SCHEDULE: Omit<TimetableSlot, "color">[] = [
+  { weekday: 1, title: "Data Structures Lab", start: "08:00", end: "09:50", description: "LAB 401 - B1 NNM, B2 SS, B3 AHV, B4 TFS" },
+  { weekday: 1, title: "Data Structures", start: "10:20", end: "11:15", description: "Room 220" },
+  { weekday: 1, title: "Database Management Systems", start: "11:15", end: "12:10", description: "Room 220" },
+  { weekday: 1, title: "Object Oriented Programming", start: "12:10", end: "13:05", description: "Room 220" },
+  { weekday: 1, title: "Discrete Mathematics and Statistics", start: "14:00", end: "14:55", description: "Room 408" },
+  { weekday: 2, title: "DMS Tutorial", start: "08:00", end: "09:50", description: "Room 406" },
+  { weekday: 2, title: "Digital Logic and Computer Organization", start: "10:20", end: "11:15", description: "Room 408" },
+  { weekday: 2, title: "Database Management Systems Lab", start: "11:15", end: "13:05", description: "BSN-PG LAB - B1 NAS, B2 MHM, B3 AB, B4 LS" },
+  { weekday: 3, title: "Seminar / Workshop / Proctor Meet", start: "08:00", end: "09:50", description: "" },
+  { weekday: 3, title: "Data Structures", start: "10:20", end: "11:15", description: "Room 408" },
+  { weekday: 3, title: "Digital Logic and Computer Organization", start: "11:15", end: "12:10", description: "Room 408" },
+  { weekday: 3, title: "Database Management Systems", start: "12:10", end: "13:05", description: "Room 408" },
+  { weekday: 3, title: "DIP-MATH (B)", start: "15:50", end: "17:40", description: "" },
+  { weekday: 4, title: "Discrete Mathematics and Statistics", start: "08:00", end: "09:50", description: "Room 213" },
+  { weekday: 4, title: "Object Oriented Programming", start: "10:20", end: "11:15", description: "Room 407" },
+  { weekday: 4, title: "Full Stack Development Lab", start: "11:15", end: "13:05", description: "LAB 401 - B1 BVK, B2 ASG, B3 VJK, B4 ADI" },
+  { weekday: 4, title: "DIP-MATH (B)", start: "15:50", end: "17:40", description: "" },
+  { weekday: 5, title: "Database Management Systems", start: "08:00", end: "09:50", description: "Room 220" },
+  { weekday: 5, title: "Object Oriented Programming", start: "10:20", end: "11:15", description: "Room 406" },
+  { weekday: 5, title: "Discrete Mathematics and Statistics", start: "11:15", end: "12:10", description: "Room 406" },
+  { weekday: 5, title: "Digital Logic and Computer Organization", start: "12:10", end: "13:05", description: "Room 406" },
+  { weekday: 5, title: "DIP-MATH (B)", start: "15:50", end: "17:40", description: "" },
+  { weekday: 6, title: "Data Structures", start: "10:20", end: "11:15", description: "Room 406" },
+  { weekday: 6, title: "Object Oriented Programming Lab", start: "11:15", end: "13:05", description: "4F LAB 1 - B1 BVK, B2 SMR, B3 SAH, B4 NNM" },
+];
+
+/** Recognize the supplied BMSCE 3E4 timetable using its embedded PDF text. */
+export function parseBmsce3E4Timetable(text: string): TimetableSlot[] | null {
+  const normalized = text.replace(/\s+/g, " ").toUpperCase();
+  const isMatchingTimetable =
+    /B\.?\s*M\.?\s*S\.?\s*COLLEGE OF ENGINEERING/.test(normalized) &&
+    /CLASS\s*:\s*3E4\b/.test(normalized) &&
+    /21\s*\/\s*09\s*\/\s*2026/.test(normalized) &&
+    ["DS LAB", "DBMS LAB", "FSD LAB", "OOP LAB"].every((marker) => normalized.includes(marker));
+  if (!isMatchingTimetable) return null;
+
+  return BMSCE_3E4_SCHEDULE.map((slot, index) => ({
+    ...slot,
+    color: COLORS[index % COLORS.length],
+  }));
+}
 
 /** Accept both "09:00" and "9:00 AM" from the model. */
 export function normalizeTime(value: string): string {

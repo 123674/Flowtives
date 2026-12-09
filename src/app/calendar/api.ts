@@ -67,6 +67,17 @@ export async function createEventApi(user: FirebaseUser, draft: Draft): Promise<
   return toCalEvent(row)
 }
 
+export async function createEventsApi(user: FirebaseUser, drafts: Draft[]): Promise<CalEvent[]> {
+  const res = await fetch(`${API_URL}/events/bulk`, {
+    method: 'POST',
+    headers: await authHeaders(user),
+    body: JSON.stringify({ events: drafts.map(toPayload) }),
+  })
+  if (!res.ok) throw new Error(`Failed to create timetable events (${res.status}): ${await res.text()}`)
+  const rows: ApiEvent[] = await res.json()
+  return rows.map(toCalEvent)
+}
+
 export async function updateEventApi(user: FirebaseUser, ev: CalEvent): Promise<CalEvent> {
   const res = await fetch(`${API_URL}/events/${encodeURIComponent(ev.id)}`, {
     method: 'PUT',
@@ -84,4 +95,15 @@ export async function deleteEventApi(user: FirebaseUser, eventId: string): Promi
     headers: await authHeaders(user),
   })
   if (!res.ok) throw new Error(`Failed to delete event (${res.status}): ${await res.text()}`)
+}
+
+export async function deleteEventsApi(user: FirebaseUser, eventIds: string[]): Promise<string[]> {
+  const res = await fetch(`${API_URL}/events/bulk`, {
+    method: 'DELETE',
+    headers: await authHeaders(user),
+    body: JSON.stringify({ ids: eventIds }),
+  })
+  if (!res.ok) throw new Error(`Failed to delete timetable events (${res.status}): ${await res.text()}`)
+  const result: { deleted: string[] } = await res.json()
+  return result.deleted
 }

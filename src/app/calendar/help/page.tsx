@@ -13,8 +13,8 @@ const MAX_CHARS = 2000
 /* ---------- FAQs ---------- */
 const FAQS: { q: string; a: string }[] = [
   { q: 'How do I add, edit or delete an event?', a: 'Click or tap an empty slot in the week grid, or use the Create button in the sidebar. Open an existing event to edit or delete it.' },
-  { q: 'What can the AI planner do?', a: 'It is designed to turn your timetable and priorities into a plan, suggest study or break slots, and answer questions about your week.' },
-  { q: 'Which timetable files can I upload?', a: 'Images, PDF, CSV, Excel, Word, text and .ics files. Reading them starts working once the AI backend is connected.' },
+  { q: 'What can the AI planner do?', a: 'Ask about your events or request multiple event additions, edits, or deletions in one batch. Review the proposed changes and confirm before they are saved.' },
+  { q: 'Which timetable files can I upload?', a: 'Upload a PDF or PNG, JPEG, WEBP, or GIF image. PDFs with embedded text are read directly; image timetables are sent to the configured vision model.' },
   { q: 'How do I sign out?', a: 'Open the account icon at the top right of the calendar and choose Sign out. You will return to the home page.' },
   { q: 'How do I open the mini calendar on my phone?', a: 'Tap the menu icon at the top left of the calendar to open the sidebar with the mini calendar.' },
   { q: 'Where is the AI chat on mobile?', a: 'Tap the AI button at the bottom right of the screen. The chat slides up from the bottom.' },

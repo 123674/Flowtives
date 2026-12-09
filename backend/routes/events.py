@@ -1,7 +1,7 @@
 import uuid
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from db import get_supabase
 from dependencies.auth import get_current_user
 
@@ -22,6 +22,14 @@ class EventUpdate(BaseModel):
     color: Optional[str] = None
     startTime: Optional[str] = None
     endTime: Optional[str] = None
+
+
+class EventsBulkCreate(BaseModel):
+    events: list[EventCreate] = Field(min_length=1, max_length=500)
+
+
+class EventsBulkDelete(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=500)
 
 
 def ensure_user_exists(supabase, user: dict):
@@ -77,6 +85,48 @@ def create_event(payload: EventCreate, user: dict = Depends(get_current_user)):
     if not res.data:
         raise HTTPException(status_code=400, detail="Could not create event")
     return res.data[0]
+
+
+@router.post("/bulk", status_code=201)
+def create_events(payload: EventsBulkCreate, user: dict = Depends(get_current_user)):
+    """Create a timetable-sized batch of events in one database request."""
+    supabase = get_supabase()
+    ensure_user_exists(supabase, user)
+
+    rows = [
+        {
+            "id": str(uuid.uuid4()),
+            "title": event.title,
+            "description": event.description,
+            "color": event.color,
+            "userId": user["uid"],
+            "startTime": event.startTime,
+            "endTime": event.endTime,
+        }
+        for event in payload.events
+    ]
+    res = supabase.table("EventsDB").insert(rows).execute()
+    if len(res.data or []) != len(rows):
+        raise HTTPException(status_code=400, detail="Could not create all events")
+    return res.data
+
+
+@router.delete("/bulk")
+def delete_events(payload: EventsBulkDelete, user: dict = Depends(get_current_user)):
+    """Delete an imported event group using one owner-scoped database request."""
+    if len(set(payload.ids)) != len(payload.ids):
+        raise HTTPException(status_code=400, detail="Event IDs must be unique")
+
+    supabase = get_supabase()
+    res = (
+        supabase.table("EventsDB")
+        .delete()
+        .in_("id", payload.ids)
+        .eq("userId", user["uid"])
+        .execute()
+    )
+    deleted = [row["id"] for row in (res.data or [])]
+    return {"deleted": deleted}
 
 
 @router.put("/{event_id}")

@@ -8,9 +8,9 @@ import EventDetails from './components/EventDetails'
 import EventModal from './components/EventModal'
 import FlowtivesAIChat from './components/FlowtivesAIChat'
 import WeekGrid from './components/WeekGrid'
-import { addDays, fromKey, fromMin, startOfDay, startOfWeek, toKey, toMin, type CalEvent, type Draft } from './lib'
+import { addDays, fromKey, fromMin, startOfDay, startOfWeek, toKey, toMin, type CalEvent, type CalendarChange, type Draft } from './lib'
 import { clock, eventStore } from './store'
-import type { TimetableSlot } from '@/lib/timetable'
+import type { TimetableRange, TimetableSlot } from '@/lib/timetable'
 
 type Modal = { kind: 'form'; draft: Draft } | { kind: 'view'; id: string } | null
 
@@ -71,33 +71,64 @@ export default function CalendarPage() {
     window.setTimeout(() => setHighlightId(null), 2600)
   }
 
-  // A timetable repeats weekly on the matching weekdays. Store concrete events
-  // for the next 8 weeks so they work with the existing week grid and AI tools.
-  const importTimetable = async (slots: TimetableSlot[]): Promise<string | null> => {
+  const applyChanges = async (changes: CalendarChange[]) => {
+    let next = [...events]
+    for (const change of changes) {
+      if (change.action === 'create') {
+        next.push({
+          ...change.event,
+          id: change.event.id ?? (typeof crypto !== 'undefined' && 'randomUUID' in crypto
+            ? crypto.randomUUID()
+            : String(Math.random()).slice(2)),
+        })
+        continue
+      }
+
+      const current = next.find((event) => event.id === change.before.id)
+      const unchanged = current && Object.keys(change.before).every((key) =>
+        current[key as keyof CalEvent] === change.before[key as keyof CalEvent],
+      )
+      if (!unchanged) {
+        return { applied: 0, error: `"${change.before.title}" changed since this proposal. Ask Flowtives to review the calendar again.` }
+      }
+      next = change.action === 'update'
+        ? next.map((event) => event.id === change.event.id ? change.event : event)
+        : next.filter((event) => event.id !== change.before.id)
+    }
+
+    if (!await eventStore.set(next)) {
+      return { applied: 0, error: 'The calendar could not save these changes.' }
+    }
+    return { applied: changes.length }
+  }
+
+  // Store concrete weekly occurrences so they work with the existing week grid and AI tools.
+  const importTimetable = async (slots: TimetableSlot[], range?: TimetableRange): Promise<string | null> => {
     const groupId = `timetable-${Date.now()}`
     const weekStart = startOfWeek(today)
-    const todayKey = toKey(today)
+    const firstDate = range?.effectiveFrom && range.effectiveFrom > toKey(today) ? range.effectiveFrom : toKey(today)
+    const lastDate = range?.effectiveUntil ?? toKey(addDays(weekStart, 55))
     const created: CalEvent[] = []
 
-    slots.forEach((slot, index) => {
-      for (let week = 0; week < 8; week += 1) {
-        const date = toKey(addDays(weekStart, week * 7 + slot.weekday))
-        if (date < todayKey) continue
+    for (let date = fromKey(firstDate); toKey(date) <= lastDate; date = addDays(date, 1)) {
+      const dateKey = toKey(date)
+      slots.forEach((slot, index) => {
+        if (date.getDay() !== slot.weekday) return
         created.push({
-          id: `${groupId}-${index}-${week}`,
+          id: `${groupId}-${index}-${dateKey}`,
           title: slot.title,
-          date,
+          date: dateKey,
           start: slot.start,
           end: slot.end,
           description: slot.description,
           color: slot.color,
         })
-      }
-    })
+      })
+    }
 
     const saved = await eventStore.set([...events.filter((e) => !e.id.startsWith('timetable-')), ...created])
     if (!saved) return null
-    setSelected(weekStart)
+    setSelected(startOfWeek(fromKey(firstDate)))
     return groupId
   }
 
@@ -156,7 +187,7 @@ export default function CalendarPage() {
         onOpen={() => setChatOpen(true)}
         onClose={() => setChatOpen(false)}
         events={events}
-        onSuggest={(draft) => setModal({ kind: 'form', draft })}
+        onApplyChanges={applyChanges}
         onImport={importTimetable}
         onUndoImport={undoImport}
       />

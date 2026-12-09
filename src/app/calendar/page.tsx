@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth'
 import { auth } from '@/lib/firebase'
@@ -11,10 +11,10 @@ import EventDetails from './components/EventDetails'
 import EventModal from './components/EventModal'
 import FlowtivesAIChat from './components/FlowtivesAIChat'
 import WeekGrid from './components/WeekGrid'
-import { addDays, fromKey, fromMin, startOfDay, startOfWeek, toKey, toMin, type CalEvent, type Draft } from './lib'
-import { clock, eventStore } from './store'
-import type { TimetableSlot } from '@/lib/timetable'
-import { createEventApi, deleteEventApi, fetchEvents, updateEventApi } from './api'
+import { addDays, fromKey, fromMin, startOfDay, startOfWeek, toKey, toMin, type CalEvent, type CalendarChange, type Draft } from './lib'
+import { clock } from './store'
+import type { TimetableRange, TimetableSlot } from '@/lib/timetable'
+import { createEventApi, createEventsApi, deleteEventApi, deleteEventsApi, fetchEvents, updateEventApi } from './api'
 
 type Modal = { kind: 'form'; draft: Draft } | { kind: 'view'; id: string } | null
 
@@ -29,6 +29,7 @@ export default function CalendarPage() {
   const [highlightId, setHighlightId] = useState<string | null>(null)
   const [user, setUser] = useState<FirebaseUser | null>(null)
   const [authChecked, setAuthChecked] = useState(false)
+  const timetableGroups = useRef(new Map<string, string[]>())
   const router = useRouter()
 
   useEffect(() => {
@@ -130,36 +131,108 @@ export default function CalendarPage() {
     window.setTimeout(() => setHighlightId(null), 2600)
   }
 
-  const importTimetable = async (slots: TimetableSlot[]): Promise<string | null> => {
+  const applyChanges = async (changes: CalendarChange[]) => {
+    if (!user) return { applied: 0, error: 'Sign in before changing calendar events.' }
+
+    for (const change of changes) {
+      if (change.action === 'create') continue
+      const current = events.find((event) => event.id === change.before.id)
+      const unchanged = current && Object.keys(change.before).every((key) =>
+        current[key as keyof CalEvent] === change.before[key as keyof CalEvent],
+      )
+      if (!unchanged) {
+        return { applied: 0, error: `"${change.before.title}" changed since this proposal. Ask Flowtives to review the calendar again.` }
+      }
+    }
+
+    let next = [...events]
+    let applied = 0
+    for (const change of changes) {
+      try {
+        if (change.action === 'create') {
+          const created = await createEventApi(user, change.event)
+          next = [...next, created]
+        } else if (change.action === 'update') {
+          const updated = await updateEventApi(user, change.event)
+          next = next.map((event) => event.id === updated.id ? updated : event)
+        } else {
+          await deleteEventApi(user, change.before.id)
+          next = next.filter((event) => event.id !== change.before.id)
+        }
+        applied += 1
+        setEvents(next)
+        updateCachedEvents(user.uid, next)
+      } catch (error) {
+        console.error('Failed to apply AI calendar change:', error)
+        return {
+          applied,
+          error: error instanceof Error ? error.message : 'The remaining changes could not be saved.',
+        }
+      }
+    }
+    return { applied }
+  }
+
+  const importTimetable = async (slots: TimetableSlot[], range?: TimetableRange): Promise<string | null> => {
     const groupId = `timetable-${Date.now()}`
     const weekStart = startOfWeek(today)
-    const todayKey = toKey(today)
+    const firstDate = range?.effectiveFrom && range.effectiveFrom > toKey(today) ? range.effectiveFrom : toKey(today)
+    const lastDate = range?.effectiveUntil ?? toKey(addDays(weekStart, 55))
     const created: CalEvent[] = []
 
-    slots.forEach((slot, index) => {
-      for (let week = 0; week < 8; week += 1) {
-        const date = toKey(addDays(weekStart, week * 7 + slot.weekday))
-        if (date < todayKey) continue
+    for (let date = fromKey(firstDate); toKey(date) <= lastDate; date = addDays(date, 1)) {
+      const dateKey = toKey(date)
+      slots.forEach((slot, index) => {
+        if (date.getDay() !== slot.weekday) return
         created.push({
-          id: `${groupId}-${index}-${week}`,
+          id: `${groupId}-${index}-${dateKey}`,
           title: slot.title,
-          date,
+          date: dateKey,
           start: slot.start,
           end: slot.end,
           description: slot.description,
           color: slot.color,
         })
-      }
-    })
+      })
+    }
 
-    const saved = await eventStore.set([...events.filter((e) => !e.id.startsWith('timetable-')), ...created])
-    if (!saved) return null
-    setSelected(weekStart)
+    if (!created.length) return null
+    let saved: CalEvent[]
+    try {
+      saved = await createEventsApi(user, created)
+    } catch (error) {
+      console.error('Could not save timetable events:', error)
+      return null
+    }
+    timetableGroups.current.set(groupId, saved.map((event) => event.id))
+    setEvents((previous) => {
+      const next = [...previous, ...saved]
+      updateCachedEvents(user.uid, next)
+      return next
+    })
+    setSelected(startOfWeek(fromKey(firstDate)))
     return groupId
   }
 
-  const undoImport = (groupId: string) => {
-    return eventStore.set(events.filter((e) => !e.id.startsWith(`${groupId}-`)))
+  const undoImport = async (groupId: string) => {
+    const ids = timetableGroups.current.get(groupId) ?? []
+    if (!ids.length) return false
+    let removed: string[]
+    try {
+      removed = await deleteEventsApi(user, ids)
+    } catch (error) {
+      console.error('Could not undo timetable events:', error)
+      return false
+    }
+    const failed = ids.filter((id) => !removed.includes(id))
+    if (failed.length) timetableGroups.current.set(groupId, failed)
+    else timetableGroups.current.delete(groupId)
+    setEvents((previous) => {
+      const next = previous.filter((event) => !removed.includes(event.id))
+      updateCachedEvents(user.uid, next)
+      return next
+    })
+    return failed.length === 0
   }
 
   const viewing = modal?.kind === 'view' ? events.find((e) => e.id === modal.id) : undefined
@@ -213,7 +286,7 @@ export default function CalendarPage() {
         onOpen={() => setChatOpen(true)}
         onClose={() => setChatOpen(false)}
         events={events}
-        onSuggest={(d) => setModal({ kind: 'form', draft: { ...blankDraft(d.date, d.start, d.end), title: d.title, color: 'mint' } })}
+        onApplyChanges={applyChanges}
         onImport={importTimetable}
         onUndoImport={undoImport}
       />

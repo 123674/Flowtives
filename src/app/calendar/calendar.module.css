@@ -651,6 +651,7 @@
   transition: background 0.15s;
 }
 .aiAction:hover { background: #0074bb; }
+.aiAction:disabled { cursor: wait; opacity: 0.65; }
 .aiUndo {
   display: block;
   margin-top: 8px;

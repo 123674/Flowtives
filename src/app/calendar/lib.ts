@@ -11,6 +11,10 @@ export interface CalEvent {
 }
 
 export type Draft = Omit<CalEvent, 'id'> & { id?: string }
+export type CalendarChange =
+  | { action: 'create'; event: Draft }
+  | { action: 'update'; before: CalEvent; event: CalEvent }
+  | { action: 'delete'; before: CalEvent }
 
 export const HOUR_PX = 56
 export const COLORS: { id: EventColor; label: string }[] = [

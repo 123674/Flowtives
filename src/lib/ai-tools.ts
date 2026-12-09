@@ -2,10 +2,26 @@ import "server-only";
 import { Type, type FunctionDeclaration } from "@google/genai";
 import type { ChatCompletionTool } from "openai/resources/chat/completions";
 import { z } from "zod";
-import type { CalEvent, Draft } from "@/app/calendar/lib";
+import type { CalEvent, CalendarChange } from "@/app/calendar/lib";
 
-const eventFields = ["title", "description", "date", "start", "end"] as const;
+const eventFields = ["id", "title", "description", "date", "start", "end"] as const;
 const eventColors = ["lavender", "mint", "blue", "peach"] as const;
+const eventProperties = {
+  title: { type: Type.STRING, description: "Short event title." },
+  date: { type: Type.STRING, description: "Event date in YYYY-MM-DD format." },
+  start: { type: Type.STRING, description: "Start time in 24-hour HH:MM format." },
+  end: { type: Type.STRING, description: "End time in 24-hour HH:MM format." },
+  description: { type: Type.STRING, description: "Optional event description." },
+  color: { type: Type.STRING, enum: [...eventColors], description: "Calendar color." },
+};
+const openAiEventProperties = {
+  title: { type: "string", description: "Short event title." },
+  date: { type: "string", description: "Event date in YYYY-MM-DD format." },
+  start: { type: "string", description: "Start time in 24-hour HH:MM format." },
+  end: { type: "string", description: "End time in 24-hour HH:MM format." },
+  description: { type: "string", description: "Optional event description." },
+  color: { type: "string", enum: [...eventColors], description: "Calendar color." },
+};
 
 export const functionDeclarations: FunctionDeclaration[] = [
   {
@@ -40,24 +56,32 @@ export const functionDeclarations: FunctionDeclaration[] = [
     },
   },
   {
-    name: "create_event",
+    name: "manage_events",
     description:
-      "Prepare a new calendar event for the user to review and save. Do not claim it was saved; the user must confirm it in the calendar.",
+      "Prepare one batch of calendar changes for user confirmation. Use create to add, update with an eventId and changed fields to edit, or delete with an eventId to remove. First call get_my_events when identifying events. Never claim changes were saved; the user must confirm the batch.",
     parameters: {
       type: Type.OBJECT,
       properties: {
-        title: { type: Type.STRING, description: "Short event title." },
-        date: { type: Type.STRING, description: "Event date in YYYY-MM-DD format." },
-        start: { type: Type.STRING, description: "Start time in 24-hour HH:MM format." },
-        end: { type: Type.STRING, description: "End time in 24-hour HH:MM format." },
-        description: { type: Type.STRING, description: "Optional event description." },
-        color: {
-          type: Type.STRING,
-          enum: [...eventColors],
-          description: "Calendar color. Use lavender if unspecified.",
+        changes: {
+          type: Type.ARRAY,
+          description: "The complete batch of event changes requested by the user.",
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              action: { type: Type.STRING, enum: ["create", "update", "delete"] },
+              eventId: { type: Type.STRING, description: "Required for update and delete." },
+              event: {
+                type: Type.OBJECT,
+                properties: eventProperties,
+                required: ["title", "date", "start", "end"],
+              },
+              updates: { type: Type.OBJECT, properties: eventProperties },
+            },
+            required: ["action"],
+          },
         },
       },
-      required: ["title", "date", "start", "end"],
+      required: ["changes"],
     },
   },
 ];
@@ -102,24 +126,32 @@ export const openAiTools: ChatCompletionTool[] = [
   {
     type: "function",
     function: {
-      name: "create_event",
+      name: "manage_events",
       description:
-        "Prepare a new calendar event for the user to review and save. Do not claim it was saved; the user must confirm it in the calendar.",
+        "Prepare one batch of calendar changes for user confirmation. Use create to add, update with an eventId and changed fields to edit, or delete with an eventId to remove. First call get_my_events when identifying events. Never claim changes were saved; the user must confirm the batch.",
       parameters: {
         type: "object",
         properties: {
-          title: { type: "string", description: "Short event title." },
-          date: { type: "string", description: "Event date in YYYY-MM-DD format." },
-          start: { type: "string", description: "Start time in 24-hour HH:MM format." },
-          end: { type: "string", description: "End time in 24-hour HH:MM format." },
-          description: { type: "string", description: "Optional event description." },
-          color: {
-            type: "string",
-            enum: [...eventColors],
-            description: "Calendar color. Use lavender if unspecified.",
+          changes: {
+            type: "array",
+            description: "The complete batch of event changes requested by the user.",
+            items: {
+              type: "object",
+              properties: {
+                action: { type: "string", enum: ["create", "update", "delete"] },
+                eventId: { type: "string", description: "Required for update and delete." },
+                event: {
+                  type: "object",
+                  properties: openAiEventProperties,
+                  required: ["title", "date", "start", "end"],
+                },
+                updates: { type: "object", properties: openAiEventProperties },
+              },
+              required: ["action"],
+            },
           },
         },
-        required: ["title", "date", "start", "end"],
+        required: ["changes"],
       },
     },
   },
@@ -142,7 +174,7 @@ const getMyEventsArgs = z.object({
   fields: z.array(z.enum(eventFields)).min(1).default([...eventFields]),
 });
 
-const createEventArgs = z
+const eventDraftSchema = z
   .object({
     title: z.string().trim().min(1).max(120),
     date: dateSchema,
@@ -155,6 +187,32 @@ const createEventArgs = z
     message: "The event end time must be after its start time.",
     path: ["end"],
   });
+const eventUpdatesSchema = z
+  .object({
+    title: z.string().trim().min(1).max(120).optional(),
+    date: dateSchema.optional(),
+    start: timeSchema.optional(),
+    end: timeSchema.optional(),
+    description: z.string().trim().max(1000).optional(),
+    color: z.enum(eventColors).optional(),
+  })
+  .refine((updates) => Object.keys(updates).length > 0, "Provide at least one field to update.");
+const manageEventsArgs = z.object({
+  changes: z
+    .array(
+      z.discriminatedUnion("action", [
+        z.object({ action: z.literal("create"), event: eventDraftSchema }),
+        z.object({
+          action: z.literal("update"),
+          eventId: z.string().min(1).max(100),
+          updates: eventUpdatesSchema,
+        }),
+        z.object({ action: z.literal("delete"), eventId: z.string().min(1).max(100) }),
+      ]),
+    )
+    .min(1)
+    .max(50),
+});
 
 export async function runTool(name: string, args: unknown, events: CalEvent[]) {
   switch (name) {
@@ -182,14 +240,38 @@ export async function runTool(name: string, args: unknown, events: CalEvent[]) {
         total: matchingEvents.length,
       };
     }
-    case "create_event": {
-      const parsed = createEventArgs.parse(args ?? {});
-      const event: Draft = {
-        ...parsed,
-        description: parsed.description,
-        color: parsed.color,
-      };
-      return { type: "event_proposal" as const, event };
+    case "manage_events": {
+      const parsed = manageEventsArgs.parse(args ?? {});
+      const eventsById = new Map(events.map((event) => [event.id, event]));
+      const usedIds = new Set<string>();
+      const changes: CalendarChange[] = [];
+
+      for (const change of parsed.changes) {
+        if (change.action === "create") {
+          changes.push({ action: "create", event: change.event });
+          continue;
+        }
+
+        if (usedIds.has(change.eventId)) {
+          throw new Error(`Event ${change.eventId} appears more than once in this change batch.`);
+        }
+        usedIds.add(change.eventId);
+        const before = eventsById.get(change.eventId);
+        if (!before) throw new Error(`Event ${change.eventId} was not found in the current calendar.`);
+
+        if (change.action === "delete") {
+          changes.push({ action: "delete", before });
+          continue;
+        }
+
+        const event: CalEvent = { ...before, ...change.updates };
+        if (event.end <= event.start) {
+          throw new Error(`The updated end time must be after the start time for "${before.title}".`);
+        }
+        changes.push({ action: "update", before, event });
+      }
+
+      return { type: "event_changes" as const, changes };
     }
     default:
       throw new Error(`Unknown AI tool: ${name}`);
