@@ -190,7 +190,7 @@ npm run dev
 
 | Variable | Description |
 |---|---|
-GEMINI_API_KEY=
+GEMINI_API_KEY==
 | `DATABASE_URL` | Supabase Database URL |
 | `DIRECT_URL` | Supabase Database Direct URL |
 | `OPENROUTER_API_KEY` | Open Router API Key |
