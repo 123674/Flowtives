@@ -178,7 +178,7 @@ npm run dev
 1. Go to [supabase.com](https://supabase.com) and create a new project
 2. Go to **Authentication → Email** and configure:
    - **Confirm email** → ON (recommended for production)
-3. Go to **Authentication → URL Configuration** and set:
+3. Go to **Authentication → URL Configuration** and set to:
    - **Site URL** → `http://localhost:3000`
    - **Redirect URLs** → `http://localhost:3000/**`
 
@@ -223,3 +223,4 @@ GEMINI_API_KEY=
 ## Authors
 
 Flowtives Team
+
