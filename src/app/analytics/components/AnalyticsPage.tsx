@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import { onAuthStateChanged } from 'firebase/auth'
+import { Clock3 } from 'lucide-react'
 import { auth } from '@/lib/firebase'
 import { addDays, startOfWeek, toKey, type CalEvent } from '../../calendar/lib'
 import { fetchEvents } from '../../calendar/api'
@@ -209,6 +210,7 @@ export default function AnalyticsPage() {
     const category = value.trim()
     if (!category) return 'Enter a category name.'
     if (category.length > 32) return 'Category names must be 32 characters or fewer.'
+    if (category.toLowerCase() === 'free time') return 'Free Time is calculated automatically and cannot be created as a category.'
     if (categories.some((existing) => existing.toLowerCase() === category.toLowerCase())) return 'That category already exists.'
 
     const nextCategories = [...customCategories, category]
@@ -260,6 +262,11 @@ export default function AnalyticsPage() {
           <h2 id="an-empty-heading">Nothing planned this week yet.</h2>
           <p>When you add events to your calendar, your weekly overview will appear here.</p>
           <Link className={calendarStyles['an-action']} href={`/calendar?week=${toKey(week)}`}>Back to calendar</Link>
+          <article className={`${calendarStyles['an-kpi']} ${calendarStyles['an-emptyFreeTime']}`} aria-label="Free Time">
+            <div className={calendarStyles['an-kpiTop']}><h2>Free Time</h2><span className={`${calendarStyles['an-kpiIcon']} ${calendarStyles['an-kpiIcon-green']}`}><Clock3 size={17} aria-hidden="true" /></span></div>
+            <p className={calendarStyles['an-kpiValue']}>{current.freeTimeMinutes === 0 ? '0m' : `${Math.floor(current.freeTimeMinutes / 60)}h ${current.freeTimeMinutes % 60 ? `${current.freeTimeMinutes % 60}m` : ''}`.trim()}</p>
+            <p className={calendarStyles['an-kpiSub']}>Unallotted time from 7:00–22:00</p>
+          </article>
         </section>
       ) : (
         <>

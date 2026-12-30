@@ -38,6 +38,7 @@ export interface WeekSummary {
   categories: readonly Category[]
   minutesByCategory: Record<Category, number>
   totalMinutes: number
+  freeTimeMinutes: number
   allDayCount: number
   overlaps: number
   invalidCount: number
@@ -56,6 +57,20 @@ export interface WeekRange {
 }
 
 export type CategoryResolver = (event: AnalyticsEvent) => Category
+
+export const FREE_TIME_CATEGORY = 'Free Time'
+
+export interface MonthSummary {
+  start: Date
+  end: Date
+  days: DaySummary[]
+  categories: readonly Category[]
+  minutesByCategory: Record<Category, number>
+  totalMinutes: number
+  freeTimeMinutes: number
+  countedDays: number
+  invalidCount: number
+}
 
 const GROUPED_CATEGORIES = ['Classes', 'Study', 'Meals and breaks'] as const
 
@@ -123,8 +138,13 @@ export function collectAnalyticsCategories(
   }
 
   for (const category of CATEGORIES) add(category)
-  for (const event of events) add(categoryOf(event))
-  for (const category of customCategories) add(category)
+  for (const event of events) {
+    const category = canonicalCategory(categoryOf(event))
+    if (category.toLowerCase() !== FREE_TIME_CATEGORY.toLowerCase()) add(category)
+  }
+  for (const category of customCategories) {
+    if (category.trim().toLowerCase() !== FREE_TIME_CATEGORY.toLowerCase()) add(category)
+  }
   return result
 }
 
@@ -186,6 +206,101 @@ function isAnalyticsEvent(event: AnalyticsEvent): boolean {
   )
 }
 
+function canonicalCategory(category: Category): Category {
+  return category.trim().toLowerCase() === FREE_TIME_CATEGORY.toLowerCase() ? FREE_TIME_CATEGORY : category
+}
+
+function canonicalCategories(categories: readonly Category[]): Category[] {
+  const result: Category[] = []
+  const seen = new Set<string>()
+  for (const category of categories) {
+    const canonical = canonicalCategory(category)
+    const key = canonical.toLowerCase()
+    if (!seen.has(key)) {
+      seen.add(key)
+      result.push(canonical)
+    }
+  }
+  return result
+}
+
+function parseAnalyticsTime(date: Date, value: string): Date | null {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value)
+  if (!match) return null
+  const result = new Date(date.getFullYear(), date.getMonth(), date.getDate(), Number(match[1]), Number(match[2]))
+  return result
+}
+
+function mergeIntervals(intervals: Array<{ start: number; end: number }>): Array<{ start: number; end: number }> {
+  const sorted = intervals
+    .filter((interval) => interval.end > interval.start)
+    .sort((a, b) => a.start - b.start || b.end - a.end)
+  const merged: Array<{ start: number; end: number }> = []
+  for (const interval of sorted) {
+    const previous = merged[merged.length - 1]
+    if (!previous || interval.start > previous.end) merged.push({ ...interval })
+    else if (interval.end > previous.end) previous.end = interval.end
+  }
+  return merged
+}
+
+/** Calculate display-only Free Time from the union of occupied calendar intervals. */
+export function calculateFreeTime(
+  events: readonly AnalyticsEvent[],
+  start: Date,
+  end: Date,
+  now: Date = new Date(),
+  categoryOf: CategoryResolver = categorise,
+): { days: Array<{ date: Date; minutes: number }>; totalMinutes: number } {
+  const days: Array<{ date: Date; minutes: number }> = []
+  if (!validDate(start) || !validDate(end)) return { days, totalMinutes: 0 }
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+
+  for (let date = new Date(start.getFullYear(), start.getMonth(), start.getDate()); date <= end; date = addCalendarDays(date, 1)) {
+    let availableMinutes = 0
+    const dayStart = new Date(date.getFullYear(), date.getMonth(), date.getDate())
+    if (dayStart <= today) {
+      const windowStart = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 7, 0)
+      const windowEnd = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 22, 0)
+      const elapsedEnd = dayStart.getTime() === today.getTime()
+        ? new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), now.getMinutes())
+        : windowEnd
+      const countedEnd = new Date(Math.min(windowEnd.getTime(), elapsedEnd.getTime()))
+      if (countedEnd > windowStart) {
+        const intervals: Array<{ start: number; end: number }> = []
+        for (const event of events) {
+          if (!isAnalyticsEvent(event)) continue
+          if (canonicalCategory(categoryOf(event)).toLowerCase() === FREE_TIME_CATEGORY.toLowerCase()) continue
+          const eventDate = parseLocalDate(event.date)
+          if (!eventDate) continue
+          if (!event.start && !event.end) {
+            if (localDateKey(eventDate) === localDateKey(date)) {
+              intervals.push({ start: windowStart.getTime(), end: countedEnd.getTime() })
+            }
+            continue
+          }
+          if (!event.start || !event.end) continue
+
+          const eventStart = parseAnalyticsTime(eventDate, event.start)
+          let eventEnd = parseAnalyticsTime(eventDate, event.end)
+          if (!eventStart || !eventEnd) continue
+          if (eventEnd <= eventStart) eventEnd = new Date(eventEnd.getFullYear(), eventEnd.getMonth(), eventEnd.getDate() + 1, eventEnd.getHours(), eventEnd.getMinutes())
+
+          const clippedStart = Math.max(eventStart.getTime(), windowStart.getTime())
+          const clippedEnd = Math.min(eventEnd.getTime(), countedEnd.getTime())
+          if (clippedEnd > clippedStart) intervals.push({ start: clippedStart, end: clippedEnd })
+        }
+        const occupied = mergeIntervals(intervals)
+        let freeMs = Math.max(0, countedEnd.getTime() - windowStart.getTime())
+        for (const interval of occupied) freeMs -= interval.end - interval.start
+        availableMinutes = Math.max(0, freeMs / 60_000)
+      }
+    }
+    days.push({ date: new Date(date), minutes: availableMinutes })
+  }
+  return { days, totalMinutes: days.reduce((sum, day) => sum + day.minutes, 0) }
+}
+
 /** Match academic/study/meal keywords first, otherwise group case-insensitively by event name. */
 export function categorise(event: AnalyticsEvent): Category {
   const matchText = (text: string): Category | undefined => {
@@ -212,7 +327,8 @@ export function summariseWeek(
   categoryOf: CategoryResolver = categorise,
   categories: readonly Category[] = CATEGORIES,
 ): WeekSummary {
-  const categoryNames = [...new Set(categories)]
+  const categoryNames = canonicalCategories([...new Set(categories)])
+    .filter((category) => category.toLowerCase() !== FREE_TIME_CATEGORY.toLowerCase())
   const safeWeekStart = validDate(weekStart) ? weekStart : new Date(0)
   const range = getWeekRange(safeWeekStart, safeWeekStart.getDay())
   const start = range?.start ?? new Date(safeWeekStart)
@@ -228,7 +344,7 @@ export function summariseWeek(
   let invalidCount = 0
 
   if (!validDate(weekStart)) {
-    return { start, end, days, categories: categoryNames, minutesByCategory: emptyMinutes(categoryNames), totalMinutes: 0, allDayCount: 0, overlaps: 0, invalidCount: events.length }
+    return { start, end, days, categories: categoryNames, minutesByCategory: emptyMinutes(categoryNames), totalMinutes: 0, freeTimeMinutes: 0, allDayCount: 0, overlaps: 0, invalidCount: events.length }
   }
 
   const weekStartMs = new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime()
@@ -268,6 +384,8 @@ export function summariseWeek(
       invalidCount++
       continue
     }
+    const resolvedCategory = canonicalCategory(categoryOf(event))
+    if (resolvedCategory.toLowerCase() === FREE_TIME_CATEGORY.toLowerCase()) continue
     const clippedStart = Math.max(eventStart.getTime(), weekStartMs)
     const clippedEnd = Math.min(eventEnd.getTime(), weekEndMs)
     if (clippedEnd <= clippedStart) continue
@@ -279,7 +397,7 @@ export function summariseWeek(
       const segmentEnd = Math.min(clippedEnd, nextDay.getTime())
       const index = days.findIndex((day) => localDateKey(day.date) === localDateKey(currentDay))
       if (index >= 0 && index < 7 && segmentEnd > cursor) {
-        intervals[index].push({ start: cursor, end: segmentEnd, category: categoryOf(event) })
+        intervals[index].push({ start: cursor, end: segmentEnd, category: resolvedCategory })
       }
       cursor = segmentEnd
     }
@@ -321,16 +439,90 @@ export function summariseWeek(
   for (const day of days) {
     for (const category of categoryNames) minutesByCategory[category] += day.minutesByCategory[category]
   }
-  return {
+  const freeTime = calculateFreeTime(events, start, end, new Date(), categoryOf)
+  const summary = {
     start,
     end,
     days,
     categories: categoryNames,
     minutesByCategory,
     totalMinutes: days.reduce((sum, day) => sum + day.totalMinutes, 0),
+    freeTimeMinutes: freeTime.totalMinutes,
     allDayCount: days.reduce((sum, day) => sum + day.allDayCount, 0),
     overlaps: days.reduce((sum, day) => sum + day.overlaps, 0),
     invalidCount,
+  }
+  const mergedMinutesByCategory = emptyMinutes(categoryNames)
+  for (const day of days) {
+    for (const category of categoryNames) mergedMinutesByCategory[category] += day.minutesByCategory[category]
+  }
+  summary.minutesByCategory = mergedMinutesByCategory
+  summary.totalMinutes = days.reduce((sum, day) => sum + day.totalMinutes, 0)
+  return summary
+}
+
+export function summariseMonth(
+  events: readonly AnalyticsEvent[],
+  month: Date,
+  categoryOf: CategoryResolver = categorise,
+  categories: readonly Category[] = CATEGORIES,
+  now: Date = new Date(),
+): MonthSummary {
+  const start = new Date(month.getFullYear(), month.getMonth(), 1)
+  const end = new Date(month.getFullYear(), month.getMonth() + 1, 0)
+  const categoryNames = canonicalCategories([...categories])
+    .filter((category) => category.toLowerCase() !== FREE_TIME_CATEGORY.toLowerCase())
+  const days: DaySummary[] = []
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const countedEnd = end > today ? today : end
+  const countedDays = countedEnd >= start
+    ? Math.floor((countedEnd.getTime() - start.getTime()) / 86_400_000) + 1
+    : 0
+
+  for (let cursor = new Date(start); cursor <= end; cursor = addCalendarDays(cursor, 1)) {
+    days.push({
+      date: new Date(cursor),
+      minutesByCategory: emptyMinutes(categoryNames),
+      minutesByTimeSlot: emptySlots(),
+      allDayCount: 0,
+      overlaps: 0,
+      totalMinutes: 0,
+    })
+  }
+
+  const weeks = new Map<number, WeekSummary>()
+  for (let cursor = addCalendarDays(start, -start.getDay()); cursor <= end; cursor = addCalendarDays(cursor, 7)) {
+    const weekStart = getWeekRange(cursor, 0)?.start ?? cursor
+    if (!weeks.has(weekStart.getTime())) {
+      weeks.set(weekStart.getTime(), summariseWeek(events, weekStart, categoryOf, categoryNames))
+    }
+  }
+  for (const week of weeks.values()) {
+    for (const day of week.days) {
+      const index = days.findIndex((candidate) => localDateKey(candidate.date) === localDateKey(day.date))
+      if (index < 0) continue
+      days[index] = day
+    }
+  }
+
+  const counted = days.filter((day) => day.date <= today)
+  const freeTime = calculateFreeTime(events, start, countedEnd, now, categoryOf)
+  const minutesByCategory = emptyMinutes(categoryNames)
+  for (const day of counted) {
+    for (const category of categoryNames) {
+      minutesByCategory[category] += day.minutesByCategory[category] ?? 0
+    }
+  }
+  return {
+    start,
+    end,
+    days: counted,
+    categories: categoryNames,
+    minutesByCategory,
+    totalMinutes: counted.reduce((sum, day) => sum + day.totalMinutes, 0),
+    freeTimeMinutes: freeTime.totalMinutes,
+    countedDays,
+    invalidCount: 0,
   }
 }
 
