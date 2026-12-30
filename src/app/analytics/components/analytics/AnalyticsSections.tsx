@@ -6,13 +6,9 @@ import { categoryColor, compareWeeks, formatPercentChange, TIME_SLOTS, type Anal
 import { addDays, shortDate, toKey, weekdayShort } from '../../../calendar/lib'
 import Link from 'next/link'
 import styles from '../../../calendar/calendar.module.css'
+import { ANALYTICS_CATEGORY_TINTS } from './types'
 
-const COLORS: Record<string, string> = {
-  lavender: '#7b6df0',
-  mint: '#3f9c80',
-  blue: '#5b8fdc',
-  peach: '#ec9a70',
-}
+const COLORS = ANALYTICS_CATEGORY_TINTS
 
 function formatDuration(minutes: number) {
   const value = Math.round(minutes)
@@ -200,6 +196,10 @@ export function AnalyticsCategoryManager({ events, categories, categoryOf, onCha
     }
     if (category.length > 32) {
       setFeedback('Category names must be 32 characters or fewer.')
+      return
+    }
+    if (category.toLowerCase() === 'free time') {
+      setFeedback('Free Time is calculated automatically and cannot be created as a category.')
       return
     }
     if (categories.some((existing) => existing.toLowerCase() === category.toLowerCase())) {

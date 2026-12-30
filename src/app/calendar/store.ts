@@ -157,7 +157,7 @@ function connectAuth(): Promise<void> {
       if (!listeners.size) return
       authUnsubscribe = firebaseAuth.onAuthStateChanged(
         auth,
-        (user : any) => {
+        (user: User | null) => {
           currentUser = user
           activeUserId = user?.uid ?? null
           if (user) {
@@ -166,7 +166,7 @@ function connectAuth(): Promise<void> {
             publish({ events: EMPTY_EVENTS, loading: false, error: null })
           }
         },
-        (error : any) => {
+        (error: Error) => {
           currentUser = null
           activeUserId = null
           publish({

@@ -55,6 +55,7 @@ export default function AnalyticsHeader({
         <nav className={styles.pageNav} aria-label="Main navigation">
           <Link href={`/calendar?week=${toKey(week)}`}>Calendar</Link>
           <span aria-current="page">Analytics</span>
+          <Link href={`/summary?month=${toKey(new Date(week.getFullYear(), week.getMonth(), 1))}`}>Monthly Summary</Link>
         </nav>
       </header>
       <header className={styles['an-header']}>

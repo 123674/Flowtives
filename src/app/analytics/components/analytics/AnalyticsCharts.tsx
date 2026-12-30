@@ -8,14 +8,7 @@ import {
   type WeekSummary,
 } from '../../../../lib/analytics'
 import styles from '../../../calendar/calendar.module.css'
-import type { AnalyticsDataProps } from './types'
-
-const CATEGORY_TINTS: Record<string, string> = {
-  lavender: '#7b6df0',
-  mint: '#3f9c80',
-  blue: '#5b8fdc',
-  peach: '#ec9a70',
-}
+import { ANALYTICS_CATEGORY_TINTS, type AnalyticsDataProps } from './types'
 
 function durationLabel(minutes: number) {
   const whole = Math.round(minutes)
@@ -34,10 +27,11 @@ function SummaryCards({ current }: AnalyticsDataProps) {
     { title: 'Study time', value: durationLabel(current.minutesByCategory.Study), detail: 'Planned study sessions', Icon: BookOpen, tone: 'violet' },
     { title: 'Study days', value: `${studyDays} / 7`, detail: `${plannedDays} day${plannedDays === 1 ? '' : 's'} with plans`, Icon: CalendarDays, tone: 'green' },
     { title: 'Breaks & downtime', value: durationLabel(current.minutesByCategory['Meals and breaks']), detail: 'Meals, breaks and resets', Icon: Coffee, tone: 'blue' },
+    { title: 'Free Time', value: durationLabel(current.freeTimeMinutes), detail: 'Unallotted time from 7:00–22:00', Icon: Clock3, tone: 'green' },
   ]
 
   return (
-    <section className={styles['an-kpis']} aria-label="Weekly summary">
+    <section className={`${styles['an-kpis']} ${styles['an-weeklyKpis']}`} aria-label="Weekly summary">
       {metrics.map(({ title, value, detail, Icon, tone }) => (
         <article className={styles['an-kpi']} key={title}>
           <div className={styles['an-kpiTop']}>
@@ -107,7 +101,7 @@ function SubjectBreakdown({ current }: { current: WeekSummary }) {
     const minutes = current.minutesByCategory[category]
     const length = total > 0 ? circumference * minutes / total : 0
     const offset = current.categories.slice(0, index).reduce((sum, previous) => sum + circumference * current.minutesByCategory[previous] / (total || 1), 0)
-    const segment = { category, minutes, length, offset, color: CATEGORY_TINTS[categoryColor(category)] }
+    const segment = { category, minutes, length, offset, color: ANALYTICS_CATEGORY_TINTS[categoryColor(category)] }
     return segment
   })
 
